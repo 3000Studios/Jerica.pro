@@ -3,7 +3,11 @@
    Fling him hard and he SLAMS into the glass: squash, spin, dizzy stars,
    and his hat pops off and floats back. On a computer, grab and fling him.
    His voice is the browser's built-in speech, pitched up. Kid-safe lines. */
-import * as THREE from '/vendor/three.module.js';
+// JC-P2-11: '/vendor/three.module.js' 404s — that path never existed in this
+// repo. The failed import killed this whole module, so Chunk never rendered
+// and window.Buddy never existed (aqua.js guards kept the tank working, but
+// dragging did nothing). Use the vendored r160 the openers already use.
+import * as THREE from '/lib/three.module.min.js';
 
 const canvas = document.getElementById('buddy');
 const renderer = new THREE.WebGLRenderer({canvas, antialias: true, alpha: true});

@@ -365,9 +365,16 @@ function buildCity() {
     tex.colorSpace = THREE.SRGBColorSpace;
     const sign = new THREE.Mesh(
       new THREE.PlaneGeometry(44, 11),
-      new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide })
+      // JC-P2-11: depthTest off + renderOrder — the title signs must never hide
+      // behind the skyline towers. Round 1 fixed CSS clipping, but the real fault
+      // was depth occlusion: signs sat at z=-95 inside the tower band (z -70..-210),
+      // so only fragments ("CA" / "OPEN" / "3000") showed between towers.
+      new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, depthTest: false })
     );
-    sign.position.set(-70 + i * 70, 70 + i * 8, -95);
+    sign.renderOrder = 10;
+    // Moved in front of the downtown tower band and above the tallest procedural
+    // towers (max h 95) so the sightline clears even with depth testing on.
+    sign.position.set(-70 + i * 70, 98 + i * 8, -58);
     scene.add(sign);
   });
 
