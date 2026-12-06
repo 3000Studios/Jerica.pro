@@ -1,0 +1,21 @@
+# Identity manifest (UWS-02.02)
+
+- **Name**: Jerica's City (domain jerica.pro). Credit: "Made by 3000 Studios" linking https://3000studios.space.
+- **Purpose**: a free cartoon city game for a kid and his friends, plus help and safety pages for grown-ups.
+- **Audience**: children (primary), parents/carers (secondary). No personal details about the child anywhere on the site.
+- **Voice**: short sentences, friendly and upbeat, plain words. Grown-up pages are factual and calm. No brand names of other games in copy (game names appear only as Gamer Board dropdown data).
+- **Palette** (dark theme only):
+  - night blue `#0b1033` (base), `#141a4a`, `#1d2563` (raised panels)
+  - sunny yellow `#ffd23f` (primary action, focus ring, eyebrows)
+  - hot pink `#ff4fa3` (active nav, extrusion, accents)
+  - sky cyan `#3ad7ff` (links, secondary actions)
+  - lime `#8cff5a` (live/safe states)
+  - white `#ffffff` text, soft `#dfe4ff` secondary text
+  - Status is never color alone: every live/error/offline state has text.
+- **Typography**: Baloo 2 700/800 (display: headings, nav, buttons) + Nunito 400/700 (body). Self-hosted latin WOFF2 subsets, SIL OFL 1.1 (`assets/site/fonts/LICENSE-*`), `font-display: swap`, metric-adjusted local fallbacks. Fluid sizes with `clamp()`.
+- **Shape and depth**: chunky rounded corners (12/20/28 px), raised panels with inner highlight + drop shadow, buttons with a solid "lip" that compresses on press, extruded headings via layered `text-shadow`, animated conic edge light on cards.
+- **Logo**: CSS 3D extruded yellow "J" on a pink rounded badge (top left), idle wobble, click/tap = spin "boing" + hue change; favicon/app icons are the same badge (`favicon.svg`, `apple-touch-icon.png`, `assets/site/icon-192.png`, `icon-512.png`).
+- **Sound**: one branded logo chime made with WebAudio (triangle sweep 330→880 Hz + 1320 Hz sparkle, ~0.3 s) and a short tick when sound is switched on. Off by default; persisted as `jp.sound`. No autoplay, no ambient audio.
+- **Motion**: UI feedback 120–350 ms, calm ambient loops, all motion off under `prefers-reduced-motion` or the site toggle (`jp.motion`).
+- **Icons**: inline two-tone SVG per destination (house, play, controller, trophy, shield; lock and paper for legal pages).
+- **Accessibility variants**: reduced motion, forced colors (wallpapers and decorative layers removed), no-JS (static backgrounds, wrapped nav).
