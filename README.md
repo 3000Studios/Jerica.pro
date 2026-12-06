@@ -1,4 +1,4 @@
-> STUB — NOT YET PLAYABLE: Jerica's City scaffold, ported from Jadon's City (3000Studios/jadon.pro). The game code is not yet ported and this site is not yet a playable game. Pushing to this repo does NOT change live jerica.pro — the Jerica deploy route is UNKNOWN (no Pages project exists yet).
+> STUB — NOT YET PLAYABLE: Jerica's City scaffold, ported from Jadon's City (3000Studios/jadon.pro). The game code is not yet ported and this site is not yet a playable game. Deploy: Cloudflare Pages project `jerica-pro` (https://jerica-pro.pages.dev), git-connected, auto-deploy ON — every push to `main` triggers a production deployment. Custom domain jerica.pro is NOT yet attached (do not attach until the scaffold is verified and the first deploy is confirmed).
 
 # jerica.pro — Jerica's City
 
@@ -38,9 +38,9 @@ CHROME_PATH=/path/to/chrome AXE_CORE_PATH=/path/to/axe-core/axe.min.js node test
 
 Results go to `tests/results/site-results.json` (screenshots are git-ignored).
 
-## Deploy route: UNKNOWN (STUB)
+## Deploy route: Cloudflare Pages `jerica-pro` (git-connected, auto-deploy ON)
 
-> STUB — NOT YET PLAYABLE / NOT DEPLOYED: there is no Cloudflare Pages project for Jerica.pro yet and no deploy route exists. Jadon's project `jaden-pro` is a manual `wrangler pages deploy` direct-upload project with no CI; do NOT deploy this repo to `jaden-pro` (that would overwrite Jadon's live site). Pushing to this repo does NOT change live jerica.pro. Do not run any deploy command until a Jerica Pages project (or other deploy route) is created and recorded here.
+Cloudflare Pages project **`jerica-pro`** (https://jerica-pro.pages.dev), created 2026-12-06, git-connected to `3000Studios/Jerica.pro`, production branch `main`, auto-deploy ON — every push to `main` triggers a production deployment. No build command; repo root is served as a static site. Custom domain `jerica.pro` is NOT yet attached to this project (do not attach until the scaffold is verified and the first deploy is confirmed); jerica.pro still serves the previous aquarium site until then. Jadon's project `jaden-pro` is a separate manual `wrangler pages deploy` direct-upload project with no CI — do NOT deploy this repo to `jaden-pro` (that would overwrite Jadon's live site).
 
 
 ## Docs
