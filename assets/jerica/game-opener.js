@@ -455,10 +455,12 @@ function buildScene() {
   for (let i = 0; i < 12; i++) {
     const p = makePed(pedColors[i % pedColors.length]);
     const axis = i % 2 === 0 ? 'x' : 'z';
-    p.userData = {
+    // FIX: Object.assign — plain assignment (p.userData = {...}) wiped the
+    // legL/legR refs makePed() stored, so animate() threw on the 1st frame.
+    Object.assign(p.userData, {
       axis, fixed: i % 2 === 0 ? -17.5 + (i % 4) * 11.6 : -17.5 + (i % 4) * 11.6,
       s: (i * 9) % 60 - 30, speed: 0.9 + (i % 3) * 0.25, dir: i % 3 === 0 ? -1 : 1, phase: i * 1.3,
-    };
+    });
     scene.add(p);
     peds.push(p);
   }
@@ -466,7 +468,9 @@ function buildScene() {
   // Birds
   for (let i = 0; i < 5; i++) {
     const b = makeBird();
-    b.userData = { x: -70 + i * 26, y: 26 + (i % 3) * 6, z: -34 + i * 9, speed: 5 + i, phase: i * 1.7 };
+    // FIX: Object.assign — plain assignment wiped pivotL/pivotR from makeBird(),
+    // so animate() would throw on the bird flap on the 1st frame too.
+    Object.assign(b.userData, { x: -70 + i * 26, y: 26 + (i % 3) * 6, z: -34 + i * 9, speed: 5 + i, phase: i * 1.7 });
     b.position.set(b.userData.x, b.userData.y, b.userData.z);
     scene.add(b);
     birds.push(b);
