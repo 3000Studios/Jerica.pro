@@ -367,7 +367,7 @@ function buildCity() {
       new THREE.PlaneGeometry(44, 11),
       new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide })
     );
-    sign.position.set(-70 + i * 70, 60 + i * 8, -95);
+    sign.position.set(-70 + i * 70, 70 + i * 8, -95);
     scene.add(sign);
   });
 

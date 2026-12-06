@@ -10,7 +10,7 @@ const renderer = new THREE.WebGLRenderer({canvas, antialias: true, alpha: true})
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-let W = innerWidth, H = innerHeight;
+let W = canvas.clientWidth || innerWidth, H = canvas.clientHeight || innerHeight;
 const scene = new THREE.Scene();
 const camera = new THREE.OrthographicCamera(0, W, 0, -H, -2000, 2000);
 camera.position.z = 1000;
@@ -19,7 +19,7 @@ const key = new THREE.DirectionalLight(0xffffff, 2.1); key.position.set(-300, 50
 const rim = new THREE.DirectionalLight(0x6fe0ff, 1.4); rim.position.set(500, -200, -300); scene.add(rim);
 
 /* ---------- build Chunk ---------- */
-const R = () => Math.max(46, Math.min(W, H) * 0.085);
+const R = () => Math.max(46, Math.min(W, H) * 0.11);
 const M = (c, r = .55, m = 0) => new THREE.MeshStandardMaterial({color: c, roughness: r, metalness: m});
 const root = new THREE.Group(); scene.add(root);
 const squash = new THREE.Group(); root.add(squash);
@@ -71,7 +71,7 @@ const bubbleMat = new THREE.MeshPhysicalMaterial({color: 0xdff6ff, roughness: .0
 const puffs = [];
 
 /* ---------- state ---------- */
-const pos = new THREE.Vector2(W * .5, H * .62), vel = new THREE.Vector2(0, 0);
+const pos = new THREE.Vector2(W * .5, H * .5), vel = new THREE.Vector2(0, 0);
 let grav = new THREE.Vector2(0, 1), sensor = false, grabbing = null, grabOff = new THREE.Vector2(), grabHist = [];
 let sq = 0, sqN = new THREE.Vector2(0, 1), spinV = 0, angle = 0, dizzy = 0, hatOff = false, hatT = 0, awake = false, lastLine = 0, lastShake = 0;
 const hatPos = new THREE.Vector2(), hatVel = new THREE.Vector2(); let hatRot = 0;
@@ -145,21 +145,24 @@ async function enableSensors(){
 }
 
 /* ---------- grab + fling ---------- */
+function toCanvas(e){ const r = canvas.getBoundingClientRect(); return {x: e.clientX - r.left, y: e.clientY - r.top}; }
 function hit(x, y){ return Math.hypot(x - pos.x, y - (pos.y - R() * .4)) < R() * 1.45; }
 window.Buddy = {
   wake(){ if(awake) return; awake = true; enableSensors(); setTimeout(() => say('hello', true), 900); },
   tryGrab(e){
-    if(!hit(e.clientX, e.clientY)) return false;
+    const p = toCanvas(e);
+    if(!hit(p.x, p.y)) return false;
     if(!awake) this.wake();
-    grabbing = e.pointerId; grabOff.set(pos.x - e.clientX, pos.y - e.clientY); grabHist = [{x: e.clientX, y: e.clientY, t: performance.now()}];
+    grabbing = e.pointerId; grabOff.set(pos.x - p.x, pos.y - p.y); grabHist = [{x: p.x, y: p.y, t: performance.now()}];
     vel.set(0, 0); say('bump'); return true;
   },
   isGrabbing(e){ return grabbing !== null && e.pointerId === grabbing; }
 };
 window.addEventListener('pointermove', e => {
   if(grabbing === null || e.pointerId !== grabbing) return;
-  pos.set(e.clientX + grabOff.x, e.clientY + grabOff.y);
-  grabHist.push({x: e.clientX, y: e.clientY, t: performance.now()}); if(grabHist.length > 6) grabHist.shift();
+  const p = toCanvas(e);
+  pos.set(p.x + grabOff.x, p.y + grabOff.y);
+  grabHist.push({x: p.x, y: p.y, t: performance.now()}); if(grabHist.length > 6) grabHist.shift();
 });
 function release(e){
   if(grabbing === null || e.pointerId !== grabbing) return;
@@ -189,7 +192,7 @@ function collide(){
     if(vn > 160){
       sq = Math.min(.5, vn / 2600); sqN.copy(w.n);
       const p = Math.min(1.6, vn / 1800);
-      if(window.Aqua) Aqua.splash(pos.x - w.n.x * side, pos.y - w.n.y * (w.n.y > 0 ? top : bottom), p * .8);
+      if(window.Aqua){ const r = canvas.getBoundingClientRect(); Aqua.splash(pos.x - w.n.x * side + r.left, pos.y - w.n.y * (w.n.y > 0 ? top : bottom) + r.top, p * .8); }
       thud(p);
       if(vn > 1500) slam(w.n, vn); else if(vn > 520) say('bump');
     }
@@ -277,7 +280,7 @@ function stepPuffs(dt, t){
 
 /* ---------- loop ---------- */
 function resize(){
-  W = innerWidth; H = innerHeight; renderer.setSize(W, H, false);
+  W = canvas.clientWidth || innerWidth; H = canvas.clientHeight || innerHeight; renderer.setSize(W, H, false);
   camera.left = 0; camera.right = W; camera.top = 0; camera.bottom = -H; camera.updateProjectionMatrix();
   pos.x = Math.min(pos.x, W - 60); pos.y = Math.min(pos.y, H - 60);
 }

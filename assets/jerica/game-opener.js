@@ -1,7 +1,7 @@
 // Jerica's City V12 — In-Game City Opener (game-opener.js)
 // Procedural three.js sunrise city sequence. Static HTML + vanilla ES module.
 // Honest scope: this is an INTRO only. The playable game does not exist yet.
-// The handoff is /game/ (city hub; full playable city arrives in Phase 3).
+// The handoff is /city/ (city hub; full playable city arrives in Phase 3).
 // Music: ONLY the verified CC0 jazz loop (/audio/jazz-loop.mp3), optional,
 // after user interaction, default silent. No other music exists or is used.
 
@@ -43,7 +43,7 @@ const state = {
 
 // ---------------------------------------------------------------------------
 // Returning-player behaviour
-// If BOTH intros were seen before, offer a one-tap resume straight to /game/.
+// If BOTH intros were seen before, offer a one-tap resume straight to /city/.
 // ---------------------------------------------------------------------------
 let seenBoth = false;
 try {
