@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jerica's City — Sunrise Opener | jerica.pro</title>
+<meta name="description" content="Sunrise over Jerica's City: traffic, trains, fountains, Jerica Tower and the Turbo Jeep. A cinematic introduction before the city hub.">
+<link rel="stylesheet" href="/assets/jerica/game-opener.css">
+</head>
+<body>
+<main id="stage" aria-label="Jerica's City sunrise opener">
+  <canvas id="scene-canvas" aria-label="Animated 3D sunrise over Jerica's City: Jerica Tower, traffic, pedestrians, trains, birds, fountains and the Turbo Jeep" role="img"></canvas>
+
+  <!-- Shown only if WebGL / three.js cannot start. Continue still works. -->
+  <div id="fallback-skyline" aria-hidden="true">
+    <span></span><span></span><span class="tower"></span><span></span><span></span>
+  </div>
+
+  <div class="hud">
+    <div class="topbar">
+      <div>
+        <p class="eyebrow">Jerica&rsquo;s City &middot; V12 &middot; In-Game Opener</p>
+        <h1>Good morning, <span class="accent">Jerica&rsquo;s City</span></h1>
+        <p class="phase" id="phase-label" role="status">Dawn over Jerica&rsquo;s City — the tower wakes up</p>
+      </div>
+      <div class="controls" role="group" aria-label="Intro controls">
+        <div class="audio-group">
+          <button type="button" class="btn" id="mute-btn" aria-pressed="false" aria-label="Turn jazz loop on">🔇 Sound: Off</button>
+          <label for="volume">Volume</label>
+          <input type="range" id="volume" min="0" max="1" step="0.05" value="0.5" aria-label="Jazz loop volume">
+          <span class="track-note" id="audio-note">Jazz loop (CC0) — optional, after you press play</span>
+        </div>
+        <button type="button" class="btn" id="replay-btn">↻ Replay</button>
+        <button type="button" class="btn" id="skip-btn">Skip Intro ⏭</button>
+      </div>
+    </div>
+
+    <div class="bottombar">
+      <p class="honest-note">
+        <strong>What this is:</strong> a sunrise tour of the city. The full playable city
+        arrives in Phase 3 — <strong>Continue to the City</strong> takes you to the city hub,
+        which is open today. The bridge marked &ldquo;To Jadon&rsquo;s City&rdquo; is a view for now:
+        cross-city travel is <strong>not built yet</strong>.
+      </p>
+      <div class="progress-wrap">
+        <div class="progress-label">
+          <span>Sunrise sequence</span><span id="progress-text">0%</span>
+        </div>
+        <div class="progress" role="progressbar" aria-label="Sunrise sequence progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <span id="progress-fill"></span>
+        </div>
+      </div>
+      <p class="kbd-hint"><kbd>Esc</kbd> / <kbd>Space</kbd> skip &nbsp;·&nbsp; <kbd>M</kbd> mute &nbsp;·&nbsp; <a id="hub-link" href="/" style="color:inherit">Back to jerica.pro home</a></p>
+    </div>
+  </div>
+
+  <!-- End card: shown when the sequence finishes or is skipped. -->
+  <section class="card" id="end-card" hidden aria-labelledby="end-title">
+    <h2 id="end-title">Jerica&rsquo;s City is awake ☀️</h2>
+    <p>The sun is up, the shops are lit, the Turbo Jeep is doing laps, and Jerica Tower
+      is shining over the plaza. The full playable city arrives in Phase 3 — the city hub
+      is open today.</p>
+    <div class="row">
+      <a class="btn primary" id="continue-btn" href="/game/">Continue to the City →</a>
+      <button type="button" class="btn ghost" id="replay-btn-2">↻ Watch it again</button>
+    </div>
+    <p class="fineprint">Bridge note: &ldquo;To Jadon&rsquo;s City&rdquo; is a view today — cross-city travel is not built yet.</p>
+  </section>
+
+  <!-- Resume card: only shown when BOTH intros were already seen. -->
+  <section class="card" id="resume-card" hidden aria-labelledby="resume-title">
+    <h2 id="resume-title">Welcome back 👋</h2>
+    <p>You&rsquo;ve seen both intros already — jump straight to the city hub.</p>
+    <div class="row">
+      <a class="btn primary" id="resume-go" href="/game/">Resume — skip intros →</a>
+      <button type="button" class="btn ghost" id="resume-watch">Watch the intro again</button>
+    </div>
+  </section>
+</main>
+
+<!-- Optional music ONLY: the verified CC0 jazz loop already on jerica.pro.
+     Default: silent. Plays only after the user turns sound on. -->
+<audio id="jazz-audio" src="/audio/jazz-loop.mp3" loop preload="metadata"></audio>
+
+<script>
+  // Fallback watchdog: if the ES module does not signal ready (e.g. three.js
+  // failed to load), show the static skyline + the end card so no control is dead.
+  window.__gameOpenerFallback = setTimeout(function () {
+    if (!window.__gameOpenerReady) {
+      document.body.classList.add('no-webgl');
+      var label = document.getElementById('phase-label');
+      if (label) label.textContent = '3D preview unavailable here — the city is still waiting below';
+      var card = document.getElementById('end-card');
+      if (card) card.hidden = false;
+    }
+  }, 6000);
+  // Second Replay button in the end card: if the module is live, delegate to
+  // the main Replay control; if 3D failed, reload for a fresh attempt.
+  document.getElementById('replay-btn-2').addEventListener('click', function () {
+    if (window.__gameOpenerReady) {
+      var r = document.getElementById('replay-btn');
+      if (r) r.click();
+    } else {
+      location.reload();
+    }
+  });
+</script>
+<script type="module" src="/assets/jerica/game-opener.js"></script>
+</body>
+</html>
