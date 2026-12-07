@@ -36,6 +36,33 @@ export var WALL_PAINTS = {
 };
 export var FLOORINGS = ['wood', 'tile', 'carpet'];
 
+/* Room themes (JC-BUILD T3): one-tap presets over the existing
+   wall-paint + flooring system — a theme is just a named wall/floor
+   pair, persisted as save.apartment.theme alongside the pair it
+   sets, so nothing about the decorate architecture changes. */
+export var ROOM_THEMES = {
+  classic: { name: 'Classic Pink', emoji: '🩷', wall: 'pink', floor: 'wood' },
+  sunset: { name: 'Sunset Peach', emoji: '🌇', wall: 'peach', floor: 'wood' },
+  ocean: { name: 'Ocean Sky', emoji: '🌊', wall: 'sky', floor: 'tile' },
+  garden: { name: 'Garden Mint', emoji: '🌿', wall: 'mint', floor: 'carpet' }
+};
+
+export function themeById(id) {
+  return (typeof id === 'string' && ROOM_THEMES[id]) ? ROOM_THEMES[id] : null;
+}
+
+/* Apply a theme to a save's apartment record (sets theme + wall +
+   floor together). Pure — unit-tested. Returns false on a bad id. */
+export function applyThemeToSave(save, themeId) {
+  var theme = themeById(themeId);
+  if (!theme || !save || typeof save !== 'object') return false;
+  if (!save.apartment || typeof save.apartment !== 'object') save.apartment = {};
+  save.apartment.theme = themeId;
+  save.apartment.wall = theme.wall;
+  save.apartment.floor = theme.floor;
+  return true;
+}
+
 /* Decorate-mode catalog. solid = gets a collider rect; the rest are
    walk-through decor. Poster snaps to the nearest interior wall. */
 export var CATALOG = [
@@ -625,6 +652,7 @@ function ensureSave(ctx) {
   var ap = ctx.save.apartment;
   if (!WALL_PAINTS[ap.wall]) ap.wall = 'pink';
   if (FLOORINGS.indexOf(ap.floor) < 0) ap.floor = 'wood';
+  if (!themeById(ap.theme)) ap.theme = 'classic';
   if (!Array.isArray(ap.items)) ap.items = [];
   return ap;
 }
@@ -869,6 +897,30 @@ function buildToolbar() {
     });
     wrap.appendChild(paintRow);
 
+    /* JC-BUILD T3: room theme presets (wall + floor in one tap) */
+    var themeRow = document.createElement('div');
+    themeRow.style.cssText = 'display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:center;';
+    var tl = document.createElement('span');
+    tl.textContent = '🏠 Theme:'; tl.style.cssText = 'font-size:14px;font-weight:700;';
+    themeRow.appendChild(tl);
+    Object.keys(ROOM_THEMES).forEach(function (key) {
+      var tb = document.createElement('button');
+      tb.textContent = ROOM_THEMES[key].emoji + ' ' + ROOM_THEMES[key].name;
+      tb.dataset.aptTheme = key;
+      tb.style.cssText = 'min-height:48px;padding:8px 12px;border-radius:12px;' +
+        'border:2px solid #b78cff;background:#2a1a4a;color:#fff;font-size:14px;font-weight:700;cursor:pointer;';
+      tb.addEventListener('click', function () {
+        if (!applyThemeToSave(S.ctx.save, key)) return;
+        applyWallPaint();
+        applyFlooring();
+        persist(S.ctx);
+        toast(S.ctx, ROOM_THEMES[key].emoji + ' Theme: ' + ROOM_THEMES[key].name + '!');
+        refreshPanel();
+      });
+      themeRow.appendChild(tb);
+    });
+    wrap.appendChild(themeRow);
+
     var floorRow = document.createElement('div');
     floorRow.style.cssText = 'display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:center;';
     var fl = document.createElement('span');
@@ -950,6 +1002,11 @@ function refreshPanel() {
     var floors = S.toolbar.wrap.querySelectorAll('[data-apt-floor]');
     for (var k = 0; k < floors.length; k++) {
       floors[k].style.outline = floors[k].dataset.aptFloor === ap.floor
+        ? '3px solid #ffd21f' : 'none';
+    }
+    var themes = S.toolbar.wrap.querySelectorAll('[data-apt-theme]');
+    for (var m = 0; m < themes.length; m++) {
+      themes[m].style.outline = themes[m].dataset.aptTheme === ap.theme
         ? '3px solid #ffd21f' : 'none';
     }
   } catch (e) { /* panel is best-effort */ }

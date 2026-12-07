@@ -19,9 +19,44 @@ export var BOARD_BONUS = 3.4;      /* m/s added at full input while riding */
 export var BOARD_MIN_SPEED = 1.2;  /* only boosts real movement intent */
 export var OLLIE_POP = 3.2;        /* extra vy on a board jump */
 
+/* ---------------- decks (JC-BUILD T3 deck picker) ----------------
+   The chosen deck persists as save.board.deck (an id). The Crystal
+   Board is not bought — it is the Tower Light-Up gift, owned exactly
+   when save.decks.crystalBoard is true. Sunset + Galaxy are shop
+   decks bought through the Dress-Up "Ride" tab (shop purchase path,
+   ids land in save.inventory). */
+export var DECKS = [
+  { id: 'deck-default', name: 'Pink Deck', color: '#ff5da2', wheel: '#ffd21f', price: 0, emoji: '🩷' },
+  { id: 'deck-crystal', name: 'Crystal Board', color: '#ff8fd0', wheel: '#aee2ff', price: 0, emoji: '💎', crystal: true },
+  { id: 'deck-sunset', name: 'Sunset Deck', color: '#ff7a1a', wheel: '#7b2fbe', price: 45, emoji: '🌇' },
+  { id: 'deck-galaxy', name: 'Galaxy Deck', color: '#7b2fbe', wheel: '#00f5ff', price: 55, emoji: '🌌' }
+];
+
+export function deckById(id) {
+  for (var i = 0; i < DECKS.length; i++) if (DECKS[i].id === id) return DECKS[i];
+  return null;
+}
+
+export function ownsDeck(save, deck) {
+  if (!deck) return false;
+  if (deck.id === 'deck-default') return true;
+  if (deck.crystal) return !!(save && save.decks && save.decks.crystalBoard);
+  return !!(save && Array.isArray(save.inventory) && save.inventory.indexOf(deck.id) !== -1);
+}
+
+/* The deck the board should wear right now: the saved choice when
+   it is owned, the Crystal Board when it is the choice and gifted,
+   otherwise the default. Pure — unit-tested. */
+export function effectiveDeck(save) {
+  var want = deckById(save && save.board ? save.board.deck : null);
+  if (want && ownsDeck(save, want)) return want;
+  return DECKS[0];
+}
+
 export function ensureBoardSave(save) {
   if (!save.board || typeof save.board !== 'object') save.board = { equipped: false };
   if (typeof save.board.equipped !== 'boolean') save.board.equipped = false;
+  if (typeof save.board.deck !== 'string' || !deckById(save.board.deck)) save.board.deck = 'deck-default';
   if (!save.decks || typeof save.decks !== 'object') save.decks = {};
   if (typeof save.decks.crystalBoard !== 'boolean') save.decks.crystalBoard = false;
   return save;
@@ -36,7 +71,13 @@ export function boardBonus(equipped, grounded, groundSpeed) {
   return BOARD_BONUS * Math.min(1, groundSpeed / 4.2);
 }
 
-export function buildBoard(T, crystal) {
+/* buildBoard(T, deck): deck is a DECKS entry (or, for Train 2
+   callers, a boolean — true = crystal, false = default). */
+export function buildBoard(T, deckOrCrystal) {
+  var deck = (deckOrCrystal && typeof deckOrCrystal === 'object')
+    ? deckOrCrystal
+    : (deckOrCrystal === true ? DECKS[1] : DECKS[0]);
+  var crystal = !!deck.crystal;
   function mat(color, rough, extra) {
     var m = new T.MeshStandardMaterial({ color: new T.Color(color), roughness: rough == null ? 0.6 : rough, metalness: 0.05 });
     if (extra) for (var k in extra) m[k] = extra[k];
@@ -44,8 +85,8 @@ export function buildBoard(T, crystal) {
   }
   var g = new T.Group(); g.name = crystal ? 'skateboard-crystal' : 'skateboard';
   var deckMat = crystal
-    ? mat('#ff8fd0', 0.18, { emissive: '#ff2bd1', emissiveIntensity: 0.7, metalness: 0.35 })
-    : mat('#ff5da2', 0.55);
+    ? mat(deck.color, 0.18, { emissive: '#ff2bd1', emissiveIntensity: 0.7, metalness: 0.35 })
+    : mat(deck.color, 0.55);
   var deck = new T.Mesh(new T.BoxGeometry(0.26, 0.035, 0.82), deckMat);
   deck.position.y = 0.09; deck.castShadow = true; g.add(deck);
   var nose = new T.Mesh(new T.BoxGeometry(0.26, 0.03, 0.14), deckMat);
@@ -56,7 +97,7 @@ export function buildBoard(T, crystal) {
     var truck = new T.Mesh(new T.BoxGeometry(0.2, 0.04, 0.08), truckMat);
     truck.position.set(0, 0.055, z); g.add(truck);
     [-0.11, 0.11].forEach(function (x) {
-      var w = new T.Mesh(new T.CylinderGeometry(0.045, 0.045, 0.03, 10), mat(crystal ? '#aee2ff' : '#ffd21f', 0.4));
+      var w = new T.Mesh(new T.CylinderGeometry(0.045, 0.045, 0.03, 10), mat(deck.wheel || '#ffd21f', 0.4));
       w.rotation.z = Math.PI / 2;
       w.position.set(x, 0.045, z);
       w.name = 'board-wheel';
@@ -91,14 +132,17 @@ export function init(ctx) {
       } catch (e) { return false; }
     }
 
-    var board = null, boardCrystal = null;
+    var board = null, boardDeckId = null;
     function rebuildBoard() {
-      var wantCrystal = !!save.decks.crystalBoard;
-      if (board && boardCrystal === wantCrystal) return;
+      /* T3: rebuild when the EFFECTIVE deck changes — a picker
+         choice in Dress-Up, or the Crystal Board the moment the
+         Tower Light-Up gifts it. */
+      var deck = effectiveDeck(save);
+      if (board && boardDeckId === deck.id) return;
       try {
         if (board && scene) scene.remove(board);
-        board = buildBoard(T, wantCrystal);
-        boardCrystal = wantCrystal;
+        board = buildBoard(T, deck);
+        boardDeckId = deck.id;
         board.visible = false;
         if (scene) scene.add(board);
       } catch (e) { board = null; }
@@ -129,7 +173,7 @@ export function init(ctx) {
       save.board.equipped = !save.board.equipped;
       play('ui');
       say(save.board.equipped
-        ? (save.decks.crystalBoard ? '🛹 Crystal Board out — roll fast, ollie with jump!' : '🛹 Skateboard out — roll fast, ollie with jump!')
+        ? '🛹 ' + effectiveDeck(save).name + ' out — roll fast, ollie with jump!'
         : '🛹 Board away.');
       markBtn();
       persist();
@@ -208,7 +252,7 @@ export function init(ctx) {
     var api = {
       update: step,
       toggle: toggle,
-      get state() { return { equipped: !!save.board.equipped, crystal: !!save.decks.crystalBoard }; },
+      get state() { return { equipped: !!save.board.equipped, crystal: !!save.decks.crystalBoard, deck: effectiveDeck(save).id }; },
       dispose: function () {
         try {
           if (board && scene) scene.remove(board);

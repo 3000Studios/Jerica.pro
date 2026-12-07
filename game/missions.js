@@ -72,6 +72,33 @@ export var MISSION_DEFS = [
     ],
     seconds: 120,
     reward: 50
+  },
+  /* JC-BUILD T3 expansion missions — one per new district. The
+     deliver pattern reads its stage lines from the def
+     (pickupText / dropText) when present; Train 2's bubble-tea
+     lines remain the defaults. */
+  {
+    id: 'marla-parcel-delivery', giver: 'marla', pattern: 'deliver',
+    title: 'Marla\'s Market Delivery',
+    text: 'Marla needs a parcel picked up at the Crystal Market stall row and delivered to the Boutique on Crystal Lane. Two stops, easy coins!',
+    target: { x: 72, z: -38, r: 2.6 },
+    targets: [{ x: 72, z: -38, r: 2.6 }, { x: 80.5, z: -10, r: 2.6 }],
+    pickupText: 'pick up the parcel at the Crystal Market',
+    dropText: 'deliver the parcel to the Boutique door',
+    reward: 45
+  },
+  {
+    id: 'sandy-shell-sweep', giver: 'sandy', pattern: 'collect',
+    title: 'Sandy\'s Shell Sweep',
+    text: 'The tide left six big shells all over Starlight Beach. Sandy needs the sand clean for sunset — pick them all up!',
+    items: [
+      { x: 12, z: 68 }, { x: -16, z: 74 }, { x: 26, z: 80 },
+      { x: -40, z: 64 }, { x: 52, z: 72 }, { x: 0, z: 82 }
+    ],
+    pickupLabel: 'shells',
+    pickupEmoji: '🐚',
+    itemColor: '#ffd9a0',
+    reward: 40
   }
 ];
 
@@ -84,7 +111,12 @@ export var GIVERS = {
   grumble: { name: 'Grumble', role: 'the troll', x: -14, z: 36, color: '#7fae5a', hair: '#3a5a2a', h: 1.15 },
   chunk: { name: 'Chunk', role: 'city mascot', x: 10, z: 33.5, color: '#ffd21f', hair: '#ff7a1a', h: 1.3 },
   bibi: { name: 'Bibi', role: 'Funny Five', x: -14, z: 4, color: '#7fd4ff', hair: '#2a4a7a', h: 1.25 },
-  zip: { name: 'Zip', role: 'Funny Five', x: 28, z: 14, color: '#b6ff42', hair: '#ff2bd1', h: 1.25 }
+  zip: { name: 'Zip', role: 'Funny Five', x: 28, z: 14, color: '#b6ff42', hair: '#ff2bd1', h: 1.25 },
+  /* JC-BUILD T3: one giver per new district, standing on open
+     ground in their own district (Marla in the market square,
+     Sandy on the sand by the boardwalk). */
+  marla: { name: 'Marla', role: 'Crystal Market keeper', x: 76, z: 37.5, color: '#ffb347', hair: '#8a4a2a', h: 1.5 },
+  sandy: { name: 'Sandy', role: 'Starlight Beach keeper', x: 6, z: 61.5, color: '#7fe3b0', hair: '#f2d06b', h: 1.45 }
 };
 
 export var TALK_RANGE = 2.8;
@@ -264,7 +296,7 @@ export function init(ctx) {
       def.items.forEach(function (it, i) {
         try {
           var m = new T.Mesh(new T.OctahedronGeometry(0.42),
-            new T.MeshStandardMaterial({ color: '#ffd21f', emissive: '#ffb700', emissiveIntensity: 1.1, roughness: 0.25 }));
+            new T.MeshStandardMaterial({ color: def.itemColor || '#ffd21f', emissive: def.itemColor || '#ffb700', emissiveIntensity: 1.1, roughness: 0.25 }));
           m.position.set(it.x, 0.95, it.z);
           m.name = 'mission-star-' + i;
           m.castShadow = true;
@@ -304,12 +336,12 @@ export function init(ctx) {
       if (def) {
         var p = ms.progress;
         var txt = def.title + ' — ';
-        if (def.pattern === 'collect') txt += 'stars found: ' + (p.count || 0) + '/' + def.items.length;
+        if (def.pattern === 'collect') txt += (def.pickupLabel || 'stars') + ' found: ' + (p.count || 0) + '/' + def.items.length;
         else if (def.pattern === 'timed') {
           var tgt = targetFor(def, p);
           txt += 'ring ' + ((p.stage || 0) + 1) + '/' + def.targets.length + ' · ' + Math.max(0, Math.ceil(p.tLeft || 0)) + 's left';
           if (!tgt) txt = def.title;
-        } else if (def.pattern === 'deliver') txt += (p.stage === 0 ? 'pick up the bubble tea at the café counter' : 'deliver it to Chunk!');
+        } else if (def.pattern === 'deliver') txt += (p.stage === 0 ? (def.pickupText || 'pick up the bubble tea at the café counter') : (def.dropText || 'deliver it to Chunk!'));
         else if (def.pattern === 'escort') txt += 'walk Bibi to the tower steps';
         else txt += 'head to the glowing ring!';
         desiredObjective = txt; desiredDone = false;
@@ -451,7 +483,7 @@ export function init(ctx) {
               play('coin');
               var adv = advanceProgress(def, p, 'collect');
               ms.progress = adv.progress;
-              say('⭐ Star ' + adv.progress.count + '/' + def.items.length + '!');
+              say((def.pickupEmoji || '⭐') + ' ' + (def.pickupLabel ? def.pickupLabel.replace(/s$/, '') : 'Star') + ' ' + adv.progress.count + '/' + def.items.length + '!');
               if (adv.done) complete(def); else { refreshObjective(); applyObjective(); persist(); }
             }
           });
@@ -500,7 +532,7 @@ export function init(ctx) {
             if (adv3.done) complete(def);
             else {
               play('checkpoint');
-              say('📦 Picked up! Now deliver it to Chunk!');
+              say('📦 Picked up! Now ' + (def.dropText || 'deliver it to Chunk!'));
               refreshObjective(); applyObjective(); persist();
             }
           }

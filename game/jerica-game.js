@@ -56,6 +56,12 @@ import * as JeepMod from '/game/jeep.js?v=1';
 import * as ShardsMod from '/game/shards.js?v=1';
 import * as SkateboardMod from '/game/skateboard.js?v=1';
 import * as LightupMod from '/game/lightup.js?v=1';
+/* JC-BUILD T3 (world expansion wave 1): District 2 — Crystal
+   Shopping District, District 3 — Starlight Beach. Geometry is built
+   in boot() alongside buildDistrict(); init(ctx) hooks run with the
+   other feature modules. */
+import * as District2Mod from '/game/district2.js?v=1';
+import * as District3Mod from '/game/district3.js?v=1';
 
 /* ---------------- Jerica (rebranded protagonist spec) ---------------- */
 export var JERICA_SPEC = {
@@ -68,7 +74,7 @@ export var JERICA_SPEC = {
 };
 
 export var SAVE_KEY = 'jericas-city-save-v1';
-export var VERSION = 7; /* bump with every ?v= change on the game files */
+export var VERSION = 8; /* bump with every ?v= change on the game files */
 
 /* ---------------- media slots (JC-P3-04) ----------------
    ONE config the media agent fills in. Empty string = procedural
@@ -1687,6 +1693,29 @@ export function boot() {
   setLoader('Placing Jerica…');
   var built = buildDistrict();
   scene.add(built.group);
+  /* JC-BUILD T3: Districts 2 + 3 geometry, built with the same
+     helpers so the city reads as one place. Their colliders and
+     camera-solid meshes merge into the District 1 sets BEFORE G is
+     created, so movement, the Jeep and the camera all treat the
+     expanded world as one collision source of truth. A district
+     that fails to build never kills boot. */
+  var districtHelpers = {
+    mat: mat, signTexture: signTexture, canvasTex: canvasTex,
+    facadeTexture: facadeTexture, awningTexture: awningTexture,
+    plasterTexture: plasterTexture, shadeHex: shadeHex, withMedia: withMedia
+  };
+  [['district2', District2Mod, 'buildDistrict2'], ['district3', District3Mod, 'buildDistrict3']].forEach(function (spec) {
+    try {
+      var d = spec[1][spec[2]](THREE, districtHelpers);
+      if (d && d.group) {
+        scene.add(d.group);
+        built.colliders = built.colliders.concat(d.colliders || []);
+        built.solidMeshes = built.solidMeshes.concat(d.solidMeshes || []);
+      }
+    } catch (e) {
+      try { console.warn('[jerica-game] ' + spec[0] + ' build failed soft:', e && e.message ? e.message : e); } catch (e2) { /* ignore */ }
+    }
+  });
 
   /* Jerica — procedural, from the proven character system */
   var jerica = buildPerson(JERICA_SPEC);
@@ -1907,6 +1936,13 @@ function initP306Modules() {
   if (board) { ctx.skateboard = board; ctx.modules.skateboard = board; }
   var lightup = safeP3('lightup', function () { return LightupMod.init(ctx); });
   if (lightup) { ctx.lightup = lightup; ctx.modules.lightup = lightup; }
+  /* 9c. JC-BUILD T3 districts: fitting-room / toy-corner prompts
+     (district2) and the beach water animation (district3). Their
+     GEOMETRY was already built in boot(); these are the live hooks. */
+  var district2 = safeP3('district2', function () { return District2Mod.init(ctx); });
+  if (district2) { ctx.district2 = district2; ctx.modules.district2 = district2; }
+  var district3 = safeP3('district3', function () { return District3Mod.init(ctx); });
+  if (district3) { ctx.district3 = district3; ctx.modules.district3 = district3; }
   /* 10. phone — last, so it can host shop/customize and read
      quality/music state. */
   safeP3('phone', function () { return PhoneMod.init(ctx); });
@@ -2036,7 +2072,8 @@ function step() {
   var where = el('where');
   if (where) {
     var inCafe = insideCafe(p.x, p.z);
-    var label = inCafe ? 'Inside the Crystal Café' : 'Diamond Downtown';
+    var label = inCafe ? 'Inside the Crystal Café'
+      : (District2Mod.labelAt(p.x, p.z) || District3Mod.labelAt(p.x, p.z) || 'Diamond Downtown');
     var sprinting = moving > 6.5 || (sprint && mlen > 0.1);
     var txt = label + ' · ' + (!p.grounded ? 'Jumping' : sprinting ? 'Sprinting' : moving > 0.5 ? 'Walking' : 'Standing');
     if (where._last !== txt) { where._last = txt; where.textContent = txt; }

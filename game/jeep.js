@@ -151,6 +151,55 @@ export function formatRaceTime(t) {
   return m + ':' + (s < 10 ? '0' : '') + s.toFixed(1);
 }
 
+/* ---------------- Jeep customization (JC-BUILD T3) ----------------
+   Paint, rims and speaker-wall light colour, bought/changed through
+   the Dress-Up "Ride" tab (customize.js) with the shop's one
+   purchase path — coins only. The choice persists as
+   save.jeep.custom = { paint, rims, speaker } (item ids), and
+   buildJeep is fed the resolved colours on every build, so a saved
+   custom is what you see when you hop in. */
+export var JEEP_PAINTS = [
+  { id: 'jeep-paint-pink', name: 'Bubblegum Pink', color: '#ff5da2', price: 0, emoji: '🩷' },
+  { id: 'jeep-paint-blue', name: 'Ocean Blue', color: '#3d8bff', price: 40, emoji: '💙' },
+  { id: 'jeep-paint-sunny', name: 'Sunny Yellow', color: '#ffd21f', price: 40, emoji: '💛' },
+  { id: 'jeep-paint-mint', name: 'Mint Green', color: '#7fe3b0', price: 45, emoji: '💚' },
+  { id: 'jeep-paint-purple', name: 'Grape Purple', color: '#7b2fbe', price: 50, emoji: '💜' },
+  { id: 'jeep-paint-red', name: 'Cherry Red', color: '#e83a3a', price: 50, emoji: '❤️' }
+];
+export var JEEP_RIMS = [
+  { id: 'jeep-rim-chrome', name: 'Chrome Rims', color: '#C0C6CE', metalness: 0.8, price: 0, emoji: '⚪' },
+  { id: 'jeep-rim-gold', name: 'Gold Rims', color: '#FFD21F', metalness: 0.7, price: 60, emoji: '⭐' },
+  { id: 'jeep-rim-pink', name: 'Pink Rims', color: '#FF5DA2', metalness: 0.3, price: 45, emoji: '🩷' },
+  { id: 'jeep-rim-crystal', name: 'Crystal Rims', color: '#AEE2FF', metalness: 0.5, price: 55, emoji: '💎' }
+];
+export var JEEP_SPEAKERS = [
+  { id: 'jeep-spk-cyan', name: 'Cyan Speaker Lights', color: '#00f5ff', price: 0, emoji: '💠' },
+  { id: 'jeep-spk-pink', name: 'Pink Speaker Lights', color: '#ff2bd1', price: 35, emoji: '🩷' },
+  { id: 'jeep-spk-gold', name: 'Gold Speaker Lights', color: '#ffd21f', price: 35, emoji: '💛' },
+  { id: 'jeep-spk-lime', name: 'Lime Speaker Lights', color: '#b6ff42', price: 35, emoji: '💚' }
+];
+export var JEEP_CUSTOM_DEFAULTS = { paint: 'jeep-paint-pink', rims: 'jeep-rim-chrome', speaker: 'jeep-spk-cyan' };
+
+function findPart(list, id) {
+  for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+  return null;
+}
+
+/* Resolve a saved custom (ids) into the concrete build options
+   buildJeep consumes. Pure — unit-tested. Unknown ids fall back to
+   the defaults, never to a broken build. */
+export function jeepCustomColors(custom) {
+  var c = custom || {};
+  var paint = findPart(JEEP_PAINTS, c.paint) || JEEP_PAINTS[0];
+  var rims = findPart(JEEP_RIMS, c.rims) || JEEP_RIMS[0];
+  var speaker = findPart(JEEP_SPEAKERS, c.speaker) || JEEP_SPEAKERS[0];
+  return {
+    color: paint.color,
+    rimColor: rims.color, rimMetalness: rims.metalness,
+    speakerColor: speaker.color
+  };
+}
+
 export function ensureJeepSave(save) {
   if (!save.jeep || typeof save.jeep !== 'object') save.jeep = {};
   var j = save.jeep;
@@ -160,6 +209,10 @@ export function ensureJeepSave(save) {
   if (typeof j.raceBest !== 'number' && j.raceBest !== null) j.raceBest = null;
   if (typeof j.raceWins !== 'number') j.raceWins = 0;
   j.unlocked = true; /* the Jeep is Jerica's — parked and ready */
+  if (!j.custom || typeof j.custom !== 'object') j.custom = {};
+  if (!findPart(JEEP_PAINTS, j.custom.paint)) j.custom.paint = JEEP_CUSTOM_DEFAULTS.paint;
+  if (!findPart(JEEP_RIMS, j.custom.rims)) j.custom.rims = JEEP_CUSTOM_DEFAULTS.rims;
+  if (!findPart(JEEP_SPEAKERS, j.custom.speaker)) j.custom.speaker = JEEP_CUSTOM_DEFAULTS.speaker;
   return j;
 }
 
@@ -221,12 +274,14 @@ export function buildJeep(T, opts) {
   var wheel = mesh(new T.TorusGeometry(0.21, 0.03, 8, 18), dark, -0.45, 1.12, 0.62, g, 'steeringWheel');
   wheel.rotation.x = -0.5;
   mesh(new T.BoxGeometry(1.66, 0.22, 0.1), dark, 0, 1.02, 0.78, g, 'dash');
-  /* speaker wall behind the bench: box + 4 speaker cones */
+  /* speaker wall behind the bench: box + 4 speaker cones
+     (cone light colour is customizable — opts.speakerColor, T3) */
   if (opts.speakers !== false) {
+    var spk = opts.speakerColor || '#00f5ff';
     mesh(new T.BoxGeometry(1.6, 0.85, 0.18), mat('#241432', 0.6), 0, 1.05, -1.62, g, 'speakerWall');
     [-0.4, 0.4].forEach(function (sx) {
       [0.82, 1.28].forEach(function (sy) {
-        var cone = mesh(new T.CylinderGeometry(0.16, 0.07, 0.08, 12), mat('#00f5ff', 0.3, { emissive: '#00f5ff', emissiveIntensity: 0.35 }), sx, sy, -1.5, g, 'speaker');
+        var cone = mesh(new T.CylinderGeometry(0.16, 0.07, 0.08, 12), mat(spk, 0.3, { emissive: spk, emissiveIntensity: 0.35 }), sx, sy, -1.5, g, 'speaker');
         cone.rotation.x = Math.PI / 2;
       });
     });
@@ -244,14 +299,18 @@ export function buildJeep(T, opts) {
   });
   mesh(new T.BoxGeometry(1.9, 0.18, 0.14), chrome, 0, 0.42, 1.95, g, 'bumperF');
   mesh(new T.BoxGeometry(1.9, 0.18, 0.14), chrome, 0, 0.42, -1.82, g, 'bumperR');
-  /* off-road wheels: big knobbly tires on steer/spin pivots */
+  /* off-road wheels: big knobbly tires on steer/spin pivots.
+     Hub/rim style is customizable (opts.rimColor / rimMetalness). */
+  var rimMat = opts.rimColor
+    ? mat(opts.rimColor, 0.3, { metalness: opts.rimMetalness == null ? 0.8 : opts.rimMetalness })
+    : chrome;
   var wheels = { fl: null, fr: null, rl: null, rr: null, all: [] };
   function makeWheel(x, z, key) {
     var steerPivot = new T.Group(); steerPivot.position.set(x, 0.48, z); g.add(steerPivot);
     var spin = new T.Group(); steerPivot.add(spin);
     var tyre = new T.Mesh(new T.CylinderGeometry(0.48, 0.48, 0.34, 14), mat('#141414', 0.95));
     tyre.rotation.z = Math.PI / 2; tyre.castShadow = true; spin.add(tyre);
-    var hub = new T.Mesh(new T.CylinderGeometry(0.2, 0.2, 0.36, 10), chrome);
+    var hub = new T.Mesh(new T.CylinderGeometry(0.2, 0.2, 0.36, 10), rimMat);
     hub.rotation.z = Math.PI / 2; spin.add(hub);
     for (var i = 0; i < 6; i++) {
       var knob = new T.Mesh(new T.BoxGeometry(0.36, 0.1, 0.14), mat('#1d1d24', 0.95));
@@ -298,7 +357,13 @@ export function init(ctx) {
     function persist() { try { if (ctx.persist) ctx.persist(); } catch (e) {} }
     function dist(ax, az, bx, bz) { var dx = ax - bx, dz = az - bz; return Math.sqrt(dx * dx + dz * dz); }
 
-    var jeep = buildJeep(T, {});
+    /* T3: the saved custom (paint / rims / speaker lights) is read
+       on EVERY build — boot and applyCustom alike. */
+    function customOpts() {
+      var c = jeepCustomColors(js.custom);
+      return { color: c.color, rimColor: c.rimColor, rimMetalness: c.rimMetalness, speakerColor: c.speakerColor };
+    }
+    var jeep = buildJeep(T, customOpts());
     jeep.position.set(js.x, 0, js.z);
     jeep.rotation.y = js.heading;
     if (scene) scene.add(jeep);
@@ -355,6 +420,24 @@ export function init(ctx) {
       race: { active: false, next: 0, t: 0, finished: false },
       camDistWas: null
     };
+
+    /* Rebuild the Jeep mesh in place with the current saved custom
+       (called by customize.js after a paint/rim/speaker change).
+       Position/heading/speed live in S, so the swap is seamless —
+       the per-frame step re-seats the mesh anyway. */
+    function applyCustom() {
+      try {
+        var fresh = buildJeep(T, customOpts());
+        fresh.position.set(S.x, jeep.position.y || 0, S.z);
+        fresh.rotation.y = S.heading;
+        if (scene) { scene.remove(jeep); scene.add(fresh); }
+        jeep = fresh;
+        wheels = jeep.userData.wheels;
+        flame = jeep.userData.flame;
+        if (flame) flame.visible = false;
+        return true;
+      } catch (e) { return false; }
+    }
 
     function setMode(m) {
       try { if (G.input && typeof G.input.setMode === 'function') G.input.setMode(m); } catch (e) {}
@@ -544,6 +627,7 @@ export function init(ctx) {
     var api = {
       update: step,
       buildJeep: buildJeep,
+      applyCustom: applyCustom,
       get state() {
         return {
           driving: S.driving,

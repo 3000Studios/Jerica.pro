@@ -41,8 +41,12 @@ function start() {
      DAD, phone menu, webs + Sky Climb, puppy, SFX + 3000 Studios radio,
      shadows fix.
      ?v=7 (JC-BUILD T2): missions, Turbo Jeep + plaza race, crystal
-     shards, skateboard, Tower Light-Up event. */
-  import('/game/jerica-game.js?v=7').catch(showImportError);
+     shards, skateboard, Tower Light-Up event.
+     ?v=8 (JC-BUILD T3): District 2 (Crystal Shopping District) +
+     District 3 (Starlight Beach) as playable geometry, expansion
+     missions, customization completion (tints, Jeep custom, deck
+     picker, apartment themes). */
+  import('/game/jerica-game.js?v=8').catch(showImportError);
 }
 
 function exitGame() {

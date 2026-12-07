@@ -16,6 +16,11 @@
    active. ES module, Node-safe (no THREE import at top level —
    THREE comes from ctx.THREE). init() never throws. */
 import { purchase, ensureSave } from './shop.js';
+/* JC-BUILD T3: the Ride tab reuses the Jeep + skateboard catalogs
+   (one source of truth for ids/prices/colours) and buys through the
+   same purchase() path as clothing. */
+import { JEEP_PAINTS, JEEP_RIMS, JEEP_SPEAKERS, ensureJeepSave } from './jeep.js';
+import { DECKS, ownsDeck, effectiveDeck } from './skateboard.js';
 
 /* ---------------- catalogs ----------------
    Every item: { id, name, price (coins), emoji }. Price 0 = default /
@@ -142,8 +147,53 @@ export var TABS = [
   { id: 'outfit', label: '👗 Outfit' },
   { id: 'hair', label: '💇 Hair' },
   { id: 'skin', label: '✨ Skin' },
-  { id: 'extras', label: '🎒 Extras' }
+  { id: 'extras', label: '🎒 Extras' },
+  { id: 'ride', label: '🚙 Ride' }
 ];
+
+/* ---------------- free colour tints (JC-BUILD T3) ----------------
+   The mesh-group recolor engine (setColor) already takes any hex,
+   so owned tops/bottoms can be re-tinted for FREE. The tint is a
+   per-slot override persisted as save.look.tints = { top, bottom }
+   (a hex string, or null = the item's own colour). */
+export var TINT_SWATCHES = [
+  { name: 'Item colour', value: null },
+  { name: 'Bubblegum', value: '#ff5da2' },
+  { name: 'Cherry', value: '#e83a3a' },
+  { name: 'Sunset', value: '#ff7a1a' },
+  { name: 'Sunny', value: '#ffd21f' },
+  { name: 'Mint', value: '#7fe3b0' },
+  { name: 'Sky', value: '#3d8bff' },
+  { name: 'Grape', value: '#7b2fbe' },
+  { name: 'Midnight', value: '#2a2a30' },
+  { name: 'Snow', value: '#ffffff' }
+];
+
+export function isTint(v) {
+  return v === null || (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v));
+}
+
+/* The colour a slot actually renders: tint wins, else the item's
+   own colour. Pure — unit-tested. */
+export function effectiveColor(item, tint) {
+  if (isTint(tint) && tint) return tint;
+  return (item && item.color) || '#ffffff';
+}
+
+/* ---------------- Ride tab catalogs (JC-BUILD T3) ----------------
+   Jeep paint / rims / speaker lights persist as save.jeep.custom
+   ids; the deck pickers persist as save.board.deck. */
+export var RIDE_SECTIONS = [
+  { key: 'paint', label: '🚙 Jeep Paint', kind: 'jeep', list: JEEP_PAINTS },
+  { key: 'rims', label: '✨ Jeep Rims', kind: 'jeep', list: JEEP_RIMS },
+  { key: 'speaker', label: '🔊 Speaker Lights', kind: 'jeep', list: JEEP_SPEAKERS },
+  { key: 'deck', label: '🛹 Board Decks', kind: 'deck', list: DECKS }
+];
+
+export function rideSectionFor(key) {
+  for (var i = 0; i < RIDE_SECTIONS.length; i++) if (RIDE_SECTIONS[i].key === key) return RIDE_SECTIONS[i];
+  return null;
+}
 
 /* Defaults = JERICA_SPEC: pink hoodie, purple skirt, white shoes,
    pink ponytail, warm tan skin, nothing else. */
@@ -175,6 +225,10 @@ export function ensureLook(ctx) {
     var slot = slotFor(k);
     if (typeof look[k] !== 'string' || !slot || !findIn(slot.list, look[k])) look[k] = DEFAULT_LOOK[k];
   }
+  /* T3: free tint overrides (additive — old saves get nulls) */
+  if (!look.tints || typeof look.tints !== 'object') look.tints = { top: null, bottom: null };
+  if (!isTint(look.tints.top)) look.tints.top = null;
+  if (!isTint(look.tints.bottom)) look.tints.bottom = null;
   return look;
 }
 
@@ -555,17 +609,20 @@ export function applyLook(ctx) {
     var inSkirt = bottom.type === 'skirt';
     var inPants = bottom.type === 'pants' || bottom.type === 'jeans' || bottom.type === 'leggings';
     var inShorts = bottom.type === 'shorts';
+    /* T3: free tint overrides win over the item's own colour */
+    var topColor = effectiveColor(top, look.tints && look.tints.top);
+    var bottomColor = effectiveColor(bottom, look.tints && look.tints.bottom);
     jerica.traverse(function (o) {
       if (!o.isMesh || !o.material || !o.material.color) return;
       var n = o.name || '';
       if (TOP_NAMES.indexOf(n) !== -1) {
-        setColor(o, top.color, TOPS[0].color);
+        setColor(o, topColor, TOPS[0].color);
       } else if (n === 'skirt' || n === 'pantsPelvis' || n === 'pelvis' || n === 'cuff') {
-        setColor(o, bottom.color, BOTTOMS[0].color);
+        setColor(o, bottomColor, BOTTOMS[0].color);
       } else if (n === 'pantsThigh' || n === 'legThigh') {
-        setColor(o, (inPants || inShorts) ? bottom.color : skin.color, BOTTOMS[0].color);
+        setColor(o, (inPants || inShorts) ? bottomColor : skin.color, BOTTOMS[0].color);
       } else if (n === 'pantsShin' || n === 'legShin') {
-        setColor(o, inPants ? bottom.color : skin.color, BOTTOMS[0].color);
+        setColor(o, inPants ? bottomColor : skin.color, BOTTOMS[0].color);
       } else if (SHOE_NAMES.indexOf(n) !== -1) {
         setColor(o, shoes.color, SHOES[0].color);
       } else if (SKIN_NAMES.indexOf(n) !== -1) {
@@ -627,11 +684,63 @@ export function wearItem(ctx, slotKey, item) {
   return { ok: true, reason: 'worn' };
 }
 
+/* Set (or clear, with null) a free colour tint for top/bottom.
+   Free — tints never cost coins and work on any owned item. */
+export function setTint(ctx, slotKey, hex) {
+  if (slotKey !== 'top' && slotKey !== 'bottom') return { ok: false, reason: 'bad-slot' };
+  if (!isTint(hex)) return { ok: false, reason: 'bad-color' };
+  var look = ensureLook(ctx);
+  if (!look) return { ok: false, reason: 'no-save' };
+  look.tints[slotKey] = hex;
+  applyLook(ctx);
+  try { if (ctx && typeof ctx.persist === 'function') ctx.persist(); } catch (e) { /* keep playing */ }
+  playSfx(ctx, 'ui');
+  if (_open) renderPanel();
+  return { ok: true, reason: 'tinted' };
+}
+
+/* Buy (if needed) + apply a Ride-tab choice: a Jeep part or a board
+   deck. One purchase path (shop.purchase), coins only. The Jeep
+   rebuilds in place via its applyCustom API; the skateboard picks
+   the new deck up on its next frame by itself. */
+export function wearRideItem(ctx, sectionKey, item) {
+  var section = rideSectionFor(sectionKey);
+  if (!section || !item) return { ok: false, reason: 'bad-item' };
+  var s = ensureSave(ctx);
+  if (!s) return { ok: false, reason: 'no-save' };
+  if (section.kind === 'deck') {
+    if (!ownsDeck(s, item)) {
+      if (item.crystal) return { ok: false, reason: 'gift-only' };
+      var rd = purchase(ctx, item);
+      if (!rd.ok) return rd;
+    }
+    if (!s.board || typeof s.board !== 'object') s.board = { equipped: false };
+    s.board.deck = item.id;
+  } else {
+    var j = ensureJeepSave(s);
+    if (!isOwned(ctx, item)) {
+      var rj = purchase(ctx, item);
+      if (!rj.ok) return rj;
+    }
+    j.custom[section.key] = item.id;
+    try {
+      var jm = ctx && ctx.modules && ctx.modules.jeep;
+      if (jm && typeof jm.applyCustom === 'function') jm.applyCustom();
+    } catch (e) { /* the Jeep reads the custom on its next build regardless */ }
+  }
+  try { if (ctx && typeof ctx.persist === 'function') ctx.persist(); } catch (e) { /* keep playing */ }
+  playSfx(ctx, 'ui');
+  say(ctx, item.name + ' — looking great! 🚙');
+  if (_open) renderPanel();
+  return { ok: true, reason: 'worn' };
+}
+
 export function resetLook(ctx) {
   var look = ensureLook(ctx);
   if (!look) return false;
   var keys = Object.keys(DEFAULT_LOOK);
   for (var i = 0; i < keys.length; i++) look[keys[i]] = DEFAULT_LOOK[keys[i]];
+  look.tints = { top: null, bottom: null }; /* T3: classic look = no tints */
   applyLook(ctx);
   try { if (ctx && typeof ctx.persist === 'function') ctx.persist(); } catch (e) { /* keep playing */ }
   say(ctx, 'Back to your classic look! 💗');
@@ -719,6 +828,7 @@ function mountCustomize(host) {
     '<button type="button" class="cus-tab" data-tab="hair" aria-pressed="false">💇 Hair</button>' +
     '<button type="button" class="cus-tab" data-tab="skin" aria-pressed="false">✨ Skin</button>' +
     '<button type="button" class="cus-tab" data-tab="extras" aria-pressed="false">🎒 Extras</button>' +
+    '<button type="button" class="cus-tab" data-tab="ride" aria-pressed="false">🚙 Ride</button>' +
     '</div>' +
     '<div class="cus-msg" aria-live="polite"></div>' +
     '<div class="cus-body"></div>' +
@@ -760,6 +870,44 @@ function cardHtml(slot, item, look) {
     '<div class="nm">' + item.name + '</div>' + price + btn + '</div>';
 }
 
+/* T3: one tint swatch card (free — no price, no buy step). */
+function tintCardHtml(slotKey, sw, look) {
+  var current = look.tints ? look.tints[slotKey] : null;
+  var on = (current || null) === (sw.value || null);
+  var item = findIn(slotFor(slotKey).list, look[slotKey]);
+  var bg = sw.value || (item ? item.color : '#ffffff');
+  var btn = on
+    ? '<button type="button" class="cus-btn worn" disabled>🎨 On now</button>'
+    : '<button type="button" class="cus-btn" data-tint="' + slotKey + ':' + (sw.value || '') + '">Tint it!</button>';
+  return '<div class="cus-card' + (on ? ' wearing' : '') + '">' +
+    '<div class="sw" style="background:' + bg + '"></div>' +
+    '<div class="nm">' + sw.name + '</div><div class="pr">Free 🎨</div>' + btn + '</div>';
+}
+
+/* T3: one Ride-tab card (Jeep part or board deck). */
+function rideCardHtml(section, item, s) {
+  var worn, owned;
+  if (section.kind === 'deck') {
+    worn = effectiveDeck(s).id === item.id;
+    owned = ownsDeck(s, item);
+  } else {
+    var j = ensureJeepSave(s);
+    worn = j.custom[section.key] === item.id;
+    owned = isOwned(_ctx, item);
+  }
+  var afford = s && s.coins >= item.price;
+  var btn;
+  if (worn) btn = '<button type="button" class="cus-btn worn" disabled>✔ On now</button>';
+  else if (owned) btn = '<button type="button" class="cus-btn" data-ride="' + section.key + ':' + item.id + '">Use it</button>';
+  else if (item.crystal) btn = '<button type="button" class="cus-btn" disabled>Win it at the Tower Light-Up! 🗼</button>';
+  else btn = '<button type="button" class="cus-btn" data-ride="' + section.key + ':' + item.id + '"' + (afford ? '' : ' disabled') + '>' +
+    (afford ? 'Buy 🪙 ' + item.price : 'Need more coins!') + '</button>';
+  var price = item.price === 0 ? '<div class="pr">Free 💗</div>' : '<div class="pr">🪙 ' + item.price + '</div>';
+  return '<div class="cus-card' + (worn ? ' wearing' : '') + '">' +
+    '<div class="sw" style="background:' + (item.color || '#888') + '"></div>' +
+    '<div class="nm">' + item.name + '</div>' + price + btn + '</div>';
+}
+
 function renderPanel() {
   if (!_root || !_ctx) return;
   var look = ensureLook(_ctx);
@@ -779,7 +927,31 @@ function renderPanel() {
     for (var j = 0; j < slot.list.length; j++) html += cardHtml(slot, slot.list[j], look);
     html += '</div>';
   }
+  if (_tab === 'outfit') {
+    /* T3: free tint rows under the outfit slots */
+    [['top', '🎨 Top colour tint'], ['bottom', '🎨 Bottom colour tint']].forEach(function (ts) {
+      html += '<div class="cus-sec">' + ts[1] + ' — free!</div><div class="cus-grid">';
+      for (var j = 0; j < TINT_SWATCHES.length; j++) html += tintCardHtml(ts[0], TINT_SWATCHES[j], look);
+      html += '</div>';
+    });
+  }
+  if (_tab === 'ride' && s) {
+    for (var ri = 0; ri < RIDE_SECTIONS.length; ri++) {
+      var sec = RIDE_SECTIONS[ri];
+      html += '<div class="cus-sec">' + sec.label + '</div><div class="cus-grid">';
+      for (var rj = 0; rj < sec.list.length; rj++) html += rideCardHtml(sec, sec.list[rj], s);
+      html += '</div>';
+    }
+  }
   body.innerHTML = html;
+  function panelMsg(ok, okText, r) {
+    var msg = _root ? _root.querySelector('.cus-msg') : null;
+    if (!msg) return;
+    msg.textContent = ok ? okText
+      : (r && r.reason === 'need-coins' ? 'Need more coins! Play more to earn coins. 🪙'
+        : r && r.reason === 'gift-only' ? 'The Crystal Board is a gift — watch for the Tower Light-Up! 🗼'
+        : 'Hmm, that did not work — try again!');
+  }
   var btns = body.querySelectorAll('[data-wear]');
   for (var k = 0; k < btns.length; k++) {
     btns[k].addEventListener('click', function (ev) {
@@ -788,11 +960,28 @@ function renderPanel() {
       var item = slot2 ? findIn(slot2.list, parts[1]) : null;
       if (!slot2 || !item) return;
       var r = wearItem(_ctx, slot2.key, item);
-      var msg = _root ? _root.querySelector('.cus-msg') : null;
-      if (msg) {
-        msg.textContent = r.ok ? ('Looking great in ' + item.name + '! 💖')
-          : (r.reason === 'need-coins' ? 'Need more coins! Play more to earn coins. 🪙' : 'Hmm, that did not work — try again!');
-      }
+      panelMsg(r.ok, 'Looking great in ' + item.name + '! 💖', r);
+      renderPanel();
+    });
+  }
+  var tbtns = body.querySelectorAll('[data-tint]');
+  for (var tk = 0; tk < tbtns.length; tk++) {
+    tbtns[tk].addEventListener('click', function (ev) {
+      var parts = ev.currentTarget.getAttribute('data-tint').split(':');
+      var r = setTint(_ctx, parts[0], parts[1] ? parts[1] : null);
+      panelMsg(r.ok, 'Tint on! 🎨', r);
+      renderPanel();
+    });
+  }
+  var rbtns = body.querySelectorAll('[data-ride]');
+  for (var rk = 0; rk < rbtns.length; rk++) {
+    rbtns[rk].addEventListener('click', function (ev) {
+      var parts = ev.currentTarget.getAttribute('data-ride').split(':');
+      var sec2 = rideSectionFor(parts[0]);
+      var item2 = sec2 ? findIn(sec2.list, parts[1]) : null;
+      if (!sec2 || !item2) return;
+      var r = wearRideItem(_ctx, sec2.key, item2);
+      panelMsg(r.ok, item2.name + ' — on now! 🚙', r);
       renderPanel();
     });
   }

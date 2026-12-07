@@ -43,10 +43,13 @@ its own repo and its own deploy.
 
 ## Jerica's City blueprint (as built)
 
-- **District structure**: 12 planned districts; District 1 **Diamond Downtown** is playable —
-  plaza spawn, tower skyline, street grid with colliders, two enterable interiors
-  (Crystal Café, Jerica's Apartment). Districts are added one at a time behind the same
-  boot/collider/save patterns; unbuilt districts are described, never faked as playable.
+- **District structure**: 12 planned districts; District 1 **Diamond Downtown**, District 2
+  **Crystal Shopping District** and District 3 **Starlight Beach** are playable —
+  plaza spawn, tower skyline, street grid with colliders, five enterable interiors
+  (Crystal Café, Jerica's Apartment, the Boutique, the Toy Shop, the Starlight Snack
+  Shack). Districts are added one at a time behind the same boot/collider/save patterns;
+  unbuilt districts are described, never faked as playable. The conventions Districts
+  2–3 were built with are written up in "District blueprint conventions" below.
 - **Roads**: ground-plane street/sidewalk/plaza materials from the media-slot table; colliders
   are axis-aligned boxes collected at build time; module-added solids (apartment furniture)
   merge through a single `refreshColliders()` so there is one collision source of truth.
@@ -101,6 +104,57 @@ the HUD objective line, the target ring, progression and the reward, so a story 
   (`towerEvent.lastAt`) and the gift expressed as a save unlock flag (`decks.crystalBoard`)
   that the owning system (the skateboard) reads. Events never fire during a race or an
   escort; they check the other systems' live state, not copies of it.
+
+## District blueprint conventions (JC-BUILD T3 — how Districts 2–3 were built)
+
+Copy these when a city in the family adds a district. Jerica's Districts 2–3 are each ONE
+module (`game/district2.js`, `game/district3.js`) exporting pure layout data, a pure
+collider builder, a `labelAt(x, z)` for the HUD status line, a `buildDistrictN(THREE,
+helpers)` geometry builder, and an `init(ctx)` for live hooks (prompts, animation) in the
+Train-2 module style. The main game file merges the district's colliders + camera-solid
+meshes into the District 1 sets at boot, BEFORE the game state exists — so movement, the
+Jeep and the camera all see one collision source of truth, and a district that fails to
+build fails soft and never kills boot.
+
+- **Layout grid**: districts tile the world in ~48 m blocks adjoining the existing
+  street grid (District 2 east: x 52..100; District 3 south: z 50..100, world clamp
+  |x|,|z| ≤ 100). Every district declares its bounds as exported data (`DISTRICT2`,
+  `DISTRICT3`) and keeps every building footprint inside them.
+- **Road connection**: never teleport — a district joins the city by a real road.
+  District 2's Crystal Lane (a 10 m asphalt strip with sidewalks + pink dashes) meets
+  District 1's east–west street at a crossing; District 3's boardwalk is crossed by
+  District 1's north–south street, with a visible gap in the boardwalk where the road
+  runs. If the base streets already span the world, say so and build the junction,
+  don't duplicate the road.
+- **Storefront rows**: solid boxes on a regular pitch (12 m footprint, 2 m gaps) facing
+  the street, reusing the District 1 facade skins, a roof setback inside the footprint,
+  a striped awning, and a neon sign at eye level on the STREET face — the face the
+  arriving player actually sees. Density stays in line with District 1 (box + sign +
+  awning + setback ≈ 4 meshes per storefront) so the graphics governor is respected.
+- **Interior pattern** (the Crystal Café pattern, reused verbatim): an enterable
+  building is real wall segments (0.4 m thick) with a door gap of ±1.1 m around the
+  door centre and NO collider in the gap; a lintel over the gap; an upper filler mass +
+  roof slab so it reads as a building from outside; floor + ceiling planes; furniture
+  colliders that match the furniture meshes; a glowing door trim and an eye-level sign
+  over the door on the approach face; one warm interior point light. Interiors earn
+  their keep: the Boutique's fitting room opens Dress-Up, the Snack Shack is the beach
+  mission's home base.
+- **Signage**: canvas-texture text only (fillRect/fillText — harness-stub safe), pink
+  `#ff5da2` on the district identity colour (crystal cyan for District 2, sunset gold
+  for District 3), at eye level, plus one district entrance sign at the road junction
+  facing the arriving player.
+- **Water & shore** (District 3): one big low-roughness plane whose colour swells
+  slowly between two blues, plus three foam strips that breathe in/out — no shaders,
+  a handful of materials, and it reads at the day cycle's low sun. The shoreline is a
+  collider line (look-don't-swim) with a gap only where the pier passes; the pier is
+  a deck at ground level with rail colliders on both sides and an end stop.
+- **People & missions**: one giver per district stands on open ground inside it
+  (checked against the district's own collider set in tests), and each district ships
+  with one mission written as data in the shared mission system — no district-local
+  mission code.
+- **Truth in labelling**: the day a district's geometry lands, its `city.json` status,
+  its districts-page badge ("Open now", never before), and its `jerica/districts/*.md`
+  page are updated in the same train.
 
 ## The Sister Cities component (copy this)
 
