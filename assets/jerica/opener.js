@@ -224,6 +224,9 @@ btnBeginSilent.addEventListener('click', () => {
 let renderer, scene, camera, clock;
 let particles, particleMat, ferrisWheel, ocean, jeep, jeepLights;
 let flightCurve;         // CatmullRom camera path
+let titleGroup = null;   // camera-tracked downtown title signs (JC-P2-12)
+let titleSigns = [];     // { mesh, mat, fracX, fracY, fracW }
+const _titleFwd = new THREE.Vector3();
 let flightStartedAt = 0;
 const FLIGHT_DURATION = 46; // seconds of flight (timed mode)
 
@@ -255,6 +258,32 @@ function makeWindowTexture(base, lit) {
       g.fillRect(x, y, 6, 6);
     }
   }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeSignTexture(txt, colorHex) {
+  // JC-P2-12: auto-fit the word to its canvas. "OPEN WORLD" at 900-weight
+  // 84px Arial needs ~579px but the old canvas was 512px wide, so its
+  // final "D" was clipped by the TEXTURE edge in every frame — round 2
+  // misread this as tower occlusion (the tower is innocent: the signs sit
+  // in front of the tower band AND render with depthTest off). Canvas is
+  // now 1024x256 and the font shrinks until the word fits with margin.
+  const c = document.createElement('canvas');
+  c.width = 1024; c.height = 256;
+  const g = c.getContext('2d');
+  let px = 168;
+  g.font = `900 ${px}px Arial, sans-serif`;
+  while (g.measureText(txt).width > 992 && px > 40) {
+    px = Math.floor(px * 0.92);
+    g.font = `900 ${px}px Arial, sans-serif`;
+  }
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.shadowColor = `#${colorHex.toString(16).padStart(6, '0')}`;
+  g.shadowBlur = 48;
+  g.fillStyle = '#ffffff';
+  g.fillText(txt, 512, 128);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -349,33 +378,34 @@ function buildCity() {
   beacon.position.set(0, 178, -120);
   scene.add(beacon);
 
-  // Neon signs floating over downtown
-  const signTexts = ['JERICA', 'OPEN WORLD', '3000'];
-  signTexts.forEach((txt, i) => {
-    const c = document.createElement('canvas');
-    c.width = 512; c.height = 128;
-    const g = c.getContext('2d');
-    g.font = '900 84px Arial, sans-serif';
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.shadowColor = `#${NEON[i * 2 + 1].toString(16).padStart(6, '0')}`;
-    g.shadowBlur = 28;
-    g.fillStyle = '#ffffff';
-    g.fillText(txt, 256, 64);
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    const sign = new THREE.Mesh(
-      new THREE.PlaneGeometry(44, 11),
-      // JC-P2-11: depthTest off + renderOrder — the title signs must never hide
-      // behind the skyline towers. Round 1 fixed CSS clipping, but the real fault
-      // was depth occlusion: signs sat at z=-95 inside the tower band (z -70..-210),
-      // so only fragments ("CA" / "OPEN" / "3000") showed between towers.
-      new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, depthTest: false })
-    );
-    sign.renderOrder = 10;
-    // Moved in front of the downtown tower band and above the tallest procedural
-    // towers (max h 95) so the sightline clears even with depth testing on.
-    sign.position.set(-70 + i * 70, 98 + i * 8, -58);
-    scene.add(sign);
+  // --- Downtown title signs (JC-P2-12) -------------------------------------
+  // The three words ride a camera-tracked group during the downtown sweep.
+  // Round 2 moved static signs to z=-58, but the camera flies PAST that
+  // plane by u≈0.06 (t≈2.8s): the words rocket out the top of the frame
+  // and the camera is underneath/behind them for the rest of the sweep.
+  // No fixed placement survives this path (best fixed spot, z=-220, stays
+  // in-frame only to u≈0.145 — the camera itself turns away from downtown
+  // after that). So the group is re-placed every frame on the view axis,
+  // 130 units out, laid out in screen fractions: in-frame by construction
+  // for the whole downtown look (u < 0.18), then faded out as the camera
+  // turns to the mall. Single implementation — no separate static signs.
+  titleGroup = new THREE.Group();
+  titleGroup.visible = false;
+  scene.add(titleGroup);
+  const signDefs = [
+    { txt: 'JERICA', color: NEON[1], fracX: -0.38, fracY: 0.20, fracW: 0.32 },
+    { txt: 'OPEN WORLD', color: NEON[3], fracX: 0, fracY: 0.28, fracW: 0.40 },
+    { txt: '3000', color: NEON[5], fracX: 0.38, fracY: 0.36, fracW: 0.32 },
+  ];
+  titleSigns = signDefs.map((d) => {
+    const mat = new THREE.MeshBasicMaterial({
+      map: makeSignTexture(d.txt, d.color),
+      transparent: true, side: THREE.DoubleSide, depthTest: false, fog: false,
+    });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(44, 11), mat);
+    mesh.renderOrder = 10;
+    titleGroup.add(mesh);
+    return { mesh, mat, fracX: d.fracX, fracY: d.fracY, fracW: d.fracW };
   });
 
   // --- Shopping district (east, x > 70): mall + storefronts --------------
@@ -653,6 +683,33 @@ function animate() {
     pos.y += state.beatPulse * 1.2;
     camera.position.copy(pos);
     camera.lookAt(lookTargetFor(u));
+
+    // JC-P2-12: title signs ride the view axis during the downtown look
+    // (u < 0.18). Placed 130 units out, 8 above the look axis, laid out in
+    // screen fractions so all three words stay in-frame at any aspect
+    // ratio; faded out as the camera turns toward the mall.
+    if (titleGroup) {
+      const fade = u < 0.02 ? u / 0.02 : u > 0.15 ? Math.max(0, (0.18 - u) / 0.03) : 1;
+      if (fade > 0.01 && u < 0.18) {
+        camera.getWorldDirection(_titleFwd);
+        titleGroup.position.copy(camera.position).addScaledVector(_titleFwd, 130);
+        titleGroup.position.y += 8;
+        titleGroup.quaternion.copy(camera.quaternion);
+        const halfH = 130 * Math.tan(THREE.MathUtils.degToRad(31)); // FOV 62 / 2
+        const halfW = halfH * camera.aspect;
+        for (const s of titleSigns) {
+          const w = s.fracW * halfW;
+          s.mesh.position.set(s.fracX * halfW, s.fracY * halfH, 0);
+          const k = w / 44;
+          s.mesh.scale.set(k, k, 1);
+          s.mat.opacity = fade;
+        }
+        titleGroup.visible = true;
+      } else {
+        titleGroup.visible = false;
+      }
+    }
+
     setProgress(0.15 + u * 0.8);
 
     // Phase captions
@@ -661,6 +718,8 @@ function animate() {
     if (cap !== lastCaption) { lastCaption = cap; setCaption(cap); }
 
     if (t >= FLIGHT_DURATION) showTitle();
+  } else if (titleGroup) {
+    titleGroup.visible = false;
   }
 
   renderer.render(scene, camera);
