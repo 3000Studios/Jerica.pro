@@ -1,17 +1,19 @@
 # Turbo Jeep
 
-**Status: STUB — NOT YET PLAYABLE**
+**Status: PLAYABLE (JC-BUILD T2)** — built in `game/jeep.js`, parked by Jerica
+Tower / the plaza in District 1. Press E / tap USE beside it to drive:
+W/S throttle, A/D steer, Shift = turbo, Space = handbrake, E to hop out.
+The plaza checkpoint race starts with R (or the 🏁 button) near the start ring.
 
-The Turbo Jeep is the signature vehicle of Jerica's City (V12). This document is a
-design stub only: no vehicle model, handling or playable content exists yet.
+The Turbo Jeep is the signature vehicle of Jerica's City (V12).
 
-## Planned spec (per the V12 spec)
+## Spec (per the V12 spec) — as built
 
-- Classic open-top Jeep
-- Roll bars
-- Off-road tires
-- Speaker wall
-- Turbo
+- Classic open-top Jeep — procedural tub + hood, windshield, NO roof
+- Roll bars — twin hoops + spines over the seats
+- Off-road tires — oversized knobbly tires on steer/spin pivots + rear spare
+- Speaker wall — behind the bench, 4 glowing speaker cones
+- Turbo — Shift boost (20 m/s vs 13), exhaust flame, SFX hook
 
 ## Notes
 

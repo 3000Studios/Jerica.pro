@@ -39,8 +39,10 @@ function start() {
   /* Cache discipline (JC-P2-11 lesson): versioned URL, bump ?v= on change.
      ?v=6 (JC-P3-06, rebased onto P3-05): apartment, shop + customization,
      DAD, phone menu, webs + Sky Climb, puppy, SFX + 3000 Studios radio,
-     shadows fix. */
-  import('/game/jerica-game.js?v=6').catch(showImportError);
+     shadows fix.
+     ?v=7 (JC-BUILD T2): missions, Turbo Jeep + plaza race, crystal
+     shards, skateboard, Tower Light-Up event. */
+  import('/game/jerica-game.js?v=7').catch(showImportError);
 }
 
 function exitGame() {

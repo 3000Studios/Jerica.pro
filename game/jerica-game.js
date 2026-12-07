@@ -49,6 +49,13 @@ import * as WebsMod from '/game/webs.js?v=1';
 import * as ClimbMod from '/game/climb.js?v=1';
 import * as PuppyMod from '/game/puppy.js?v=1';
 import * as HudMode from '/game/hud-mode.js?v=1';
+/* JC-BUILD T2 (fun systems): missions, Turbo Jeep + race, crystal
+   shards, skateboard, Tower Light-Up event. */
+import * as MissionsMod from '/game/missions.js?v=1';
+import * as JeepMod from '/game/jeep.js?v=1';
+import * as ShardsMod from '/game/shards.js?v=1';
+import * as SkateboardMod from '/game/skateboard.js?v=1';
+import * as LightupMod from '/game/lightup.js?v=1';
 
 /* ---------------- Jerica (rebranded protagonist spec) ---------------- */
 export var JERICA_SPEC = {
@@ -61,7 +68,7 @@ export var JERICA_SPEC = {
 };
 
 export var SAVE_KEY = 'jericas-city-save-v1';
-export var VERSION = 6; /* bump with every ?v= change on the game files */
+export var VERSION = 7; /* bump with every ?v= change on the game files */
 
 /* ---------------- media slots (JC-P3-04) ----------------
    ONE config the media agent fills in. Empty string = procedural
@@ -1551,6 +1558,16 @@ export function applySaveDefaults(s) {
   if (typeof s.dadVisits !== 'number') s.dadVisits = 0;
   if (typeof s.dadWaitLeft !== 'number') s.dadWaitLeft = 300;
   if (typeof s.dadTalkedVisit !== 'number') s.dadTalkedVisit = -1;
+  /* JC-BUILD T2 (fun systems): additive fields, defaults only — the
+     owning modules re-validate their own shapes at init. */
+  if (!s.missions || typeof s.missions !== 'object') s.missions = { active: null, progress: null, completed: [] };
+  if (!s.jeep || typeof s.jeep !== 'object') s.jeep = { x: 14, z: -18, heading: Math.PI, raceBest: null, raceWins: 0, unlocked: true };
+  if (typeof s.shards !== 'number' || isNaN(s.shards) || s.shards < 0) s.shards = 0;
+  if (!Array.isArray(s.shardsFound)) s.shardsFound = [];
+  if (typeof s.shardsRewarded !== 'boolean') s.shardsRewarded = false;
+  if (!s.board || typeof s.board !== 'object') s.board = { equipped: false };
+  if (!s.decks || typeof s.decks !== 'object') s.decks = { crystalBoard: false };
+  if (!s.towerEvent || typeof s.towerEvent !== 'object') s.towerEvent = { lastAt: 0, count: 0 };
   return s;
 }
 
@@ -1875,6 +1892,21 @@ function initP306Modules() {
   /* 9. puppy — waits at the climb summit; follows once won. */
   var puppy = safeP3('puppy', function () { return PuppyMod.init(ctx); });
   if (puppy) { ctx.puppy = puppy; ctx.modules.puppy = puppy; }
+  /* 9b. JC-BUILD T2 fun systems — missions first (it owns the
+     #objective line), then jeep (the race may borrow the line),
+     shards, skateboard, and the Tower Light-Up event (which reads
+     jeep + missions state and gifts the Crystal Board deck). All
+     self-register their updates and fail soft. */
+  var missions = safeP3('missions', function () { return MissionsMod.init(ctx); });
+  if (missions) { ctx.missions = missions; ctx.modules.missions = missions; }
+  var jeep = safeP3('jeep', function () { return JeepMod.init(ctx); });
+  if (jeep) { ctx.jeep = jeep; ctx.modules.jeep = jeep; }
+  var shards = safeP3('shards', function () { return ShardsMod.init(ctx); });
+  if (shards) { ctx.shards = shards; ctx.modules.shards = shards; }
+  var board = safeP3('skateboard', function () { return SkateboardMod.init(ctx); });
+  if (board) { ctx.skateboard = board; ctx.modules.skateboard = board; }
+  var lightup = safeP3('lightup', function () { return LightupMod.init(ctx); });
+  if (lightup) { ctx.lightup = lightup; ctx.modules.lightup = lightup; }
   /* 10. phone — last, so it can host shop/customize and read
      quality/music state. */
   safeP3('phone', function () { return PhoneMod.init(ctx); });

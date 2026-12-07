@@ -61,6 +61,47 @@ its own repo and its own deploy.
   5 minutes, talk-for-coins once per visit); course challenges (Sky Climb) persist best
   height/time/checkpoint in the save. Rewards are granted once, in the save, never duplicated.
 
+## Mission patterns (JC-BUILD T2 — the data-driven system)
+
+Missions are **data, not code** (`game/missions.js`). One definition drives the giver NPC,
+the HUD objective line, the target ring, progression and the reward, so a story campaign
+(Train 4) is written as new definitions, not new systems:
+
+```js
+{ id, giver, title, text, pattern, target | targets | items, seconds?, reward }
+```
+
+- `giver` keys into the cast table (`GIVERS`): name, role, home position, colours. Talk to a
+  giver by walking close and pressing E / tapping USE (the DAD prompt convention) — if they
+  have the next uncompleted mission, talking accepts it.
+- **Patterns** (implement once, re-skin forever):
+  - `goto` — walk to `target {x, z, r?}`; a glowing ring + beam marks it; arrival completes.
+  - `collect` — `items: [{x, z}…]` spawn as pickups only while the mission is active; touch
+    each; the objective counts `n/N`.
+  - `deliver` — two-stage: `targets[0]` is the pickup point, `targets[1]` the recipient.
+  - `escort` — the giver figure follows the player; completion is checked at the GIVER's
+    position against `target` (escort-lite: no enemies, no fail state).
+  - `timed` — `targets[]` in order against one shared countdown (`seconds`); running out
+    fails soft — talk to the giver to retry, no penalty.
+- **State** lives in the save: `missions: { active, progress: {stage, count, tLeft},
+  completed[] }`. Completion pushes the id into `completed[]` and pays `reward` coins into
+  `save.coins` exactly once — a completed mission can never be re-offered or re-paid.
+- **Objective ownership**: the active mission owns the shared `#objective` line; with no
+  mission active it advertises the next giver ("New mission: talk to …"). Borrowers (the
+  Jeep race) may take the line while active; the mission system checks before re-asserting
+  and never overwrites a borrower mid-event.
+- **Vehicles/races**: a race is a mission-shaped loop of its own — ordered checkpoint rings,
+  a timer, best time in the save (`jeep.raceBest`), first-finish vs repeat coin rewards —
+  reusing the same objective line and coin pool rather than inventing parallel UI.
+- **Collectibles**: world pickups (crystal shards) persist as a found-id list in the save
+  (`shardsFound[]`, counter derived, never stored twice) with a one-time, latched
+  full-collection reward (`shardsRewarded`) — the same grant-once discipline as missions.
+- **Timed world events** (Tower Light-Up): a visit state machine like DAD's — trigger,
+  arrival, celebration, gift, departure — with the cooldown persisted in the save
+  (`towerEvent.lastAt`) and the gift expressed as a save unlock flag (`decks.crystalBoard`)
+  that the owning system (the skateboard) reads. Events never fire during a race or an
+  escort; they check the other systems' live state, not copies of it.
+
 ## The Sister Cities component (copy this)
 
 One constant per site shell is the single place to edit the family links; page footers/nav
