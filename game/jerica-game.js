@@ -11,15 +11,20 @@
    lib/jadon/jadon-characters.js. Everything else is written for Jerica.
    No audio in this slice (JC-P2-09: jazz-loop.mp3 not in repo). No
    dependencies on the game-opener. Save key: jericas-city-save-v1.
-   V4 (JC-P3-04 visual polish): de-blockified silhouettes (setbacks,
-   parapets, awnings, trim), rich procedural skins everywhere, MEDIA_SLOTS
-   for real photos/video. Collision model UNTOUCHED — every visual
-   setback sits inside its collider footprint, the cafe door gap is
-   exactly as it was. Play-test #3 fixes folded in: cafe signs moved
-   proud of the filler slab (north/west were buried inside it) + pink
-   light beam and crossed floating signs so the cafe reads from across
-   the plaza; sprint pill now derives from actual speed + held intent;
-   help copy states the click-once-to-capture mouse rule plainly. */
+   V5 (JC-P3-05 cafe + media fixes): cafe signs dropped to eye level
+   (the y-6.1 signs sat above the default camera's top edge from the
+   spawn/plaza, and the beam/floating signs were outside the horizontal
+   frustum entirely — scene-graph presence is not visibility), beam +
+   beacon + floating signs moved to the cafe's south-west corner where
+   the plaza camera actually looks, a glowing ground path leads around
+   the west side to the north-face door, building signs/awnings/posters/
+   billboard moved to the SOUTH faces the default camera sees, video
+   loading made observable + retried (play-test #4 proved the plaza
+   screen never left its procedural fallback even though the mp4, CORS
+   and codec all check out), screens get an animated procedural
+   fallback so they visibly move even if the video never loads, camera
+   pitch capped so it cannot pitch steeply down into a wall. Collision
+   model UNTOUCHED — door gap, colliders and footprints exactly as V4. */
 import * as THREE from '/lib/three.module.min.js';
 import { createInput } from '/lib/jadon/jadon-input.js';
 import { buildPerson } from '/lib/jadon/jadon-characters.js';
@@ -35,7 +40,7 @@ export var JERICA_SPEC = {
 };
 
 export var SAVE_KEY = 'jericas-city-save-v1';
-export var VERSION = 4; /* bump with every ?v= change on the game files */
+export var VERSION = 5; /* bump with every ?v= change on the game files */
 
 /* ---------------- media slots (JC-P3-04) ----------------
    ONE config the media agent fills in. Empty string = procedural
@@ -76,6 +81,23 @@ export var MEDIA_SLOTS = {
   plazaScreen: R2 + 'screen-city-timelapse.mp4'
 };
 
+/* Media load observability (JC-P3-05): play-test #4 proved the plaza
+   screen never left its procedural fallback even though the mp4 file,
+   its Content-Type, the R2 CORS rule (incl. the Range preflight) and
+   the H.264 codec all check out live — so a silent fallback is no
+   longer acceptable. Every load records its outcome in
+   window.__jericaMedia (photos/videos ok/failed/blocked) and logs it,
+   so a browser test can read exactly what loaded and what did not.
+   No-op in Node (no window, no Image/video in the harness stub). */
+var __mediaStatus = { photos: {}, videos: {}, photosOk: 0, photosFail: 0 };
+function mediaStatus() {
+  if (typeof window !== 'undefined') window.__jericaMedia = __mediaStatus;
+  return __mediaStatus;
+}
+function mediaLog(kind, msg) {
+  try { if (typeof console !== 'undefined') console[kind]('[jerica-media] ' + msg); } catch (e) { /* ignore */ }
+}
+
 /* Attach a media slot to a material that already carries the procedural
    fallback as its map. No-op when the slot is empty or the environment
    has no Image (Node harness). Never throws — the fallback always stays. */
@@ -88,17 +110,38 @@ function withMedia(material, slotKey, repeat) {
       if (repeat) { tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(repeat[0], repeat[1]); }
       material.map = tex;
       material.needsUpdate = true;
-    }, undefined, function () { /* load failed — keep the procedural fallback */ });
+      __mediaStatus.photos[slotKey] = 'ok'; __mediaStatus.photosOk++; mediaStatus();
+      mediaLog('info', 'photo ok: ' + slotKey);
+    }, undefined, function () {
+      __mediaStatus.photos[slotKey] = 'failed'; __mediaStatus.photosFail++; mediaStatus();
+      mediaLog('warn', 'photo FAILED (fallback kept): ' + slotKey + ' ' + url);
+    });
   } catch (e) { /* keep the fallback */ }
   return material;
 }
 
+/* Registered videos, so a later user gesture can resume any that the
+   autoplay policy blocked at boot. */
+var videoRegistry = [];
+function resumeVideos() {
+  videoRegistry.forEach(function (v) {
+    if (v && v.paused) { try { var p = v.play(); if (p && p.catch) p.catch(function () {}); } catch (e) { /* ignore */ } }
+  });
+}
+
 /* Video slots (cafeTv, plazaScreen): same idea as withMedia, but the URL
    is an .mp4 loop played as a THREE.VideoTexture. Muted + loop +
-   playsInline so browsers allow autoplay; swaps the map in only once the
+   playsInline so browsers allow autoplay; swaps the map in once the
    video can play, so a blocked/failed video keeps the procedural
-   fallback. No-op in Node (no real video element in the harness stub). */
-function withVideo(material, slotKey) {
+   fallback. No-op in Node (no real video element in the harness stub).
+   JC-P3-05: swap on canplay AND loadeddata AND playing (any of them
+   proves the video is alive), one retry with a cache-bust on error,
+   errors logged with the video error code, and the state recorded in
+   window.__jericaMedia.videos so a browser test can read it. The
+   optional `anim` is an animated procedural fallback (see
+   makeScreenAnim): the video swap disables it, so the screen is never
+   both animating procedurally and playing video. */
+function withVideo(material, slotKey, anim) {
   var url = MEDIA_SLOTS[slotKey];
   if (!url || typeof document === 'undefined' || !document.createElement) return material;
   try {
@@ -109,13 +152,35 @@ function withVideo(material, slotKey) {
     video.src = url;
     var tex = new THREE.VideoTexture(video);
     tex.colorSpace = THREE.SRGBColorSpace;
-    var swapped = false;
-    video.addEventListener('canplay', function () {
+    var swapped = false, retried = false;
+    __mediaStatus.videos[slotKey] = 'loading'; mediaStatus();
+    videoRegistry.push(video);
+    function swap() {
       if (swapped) return; swapped = true;
       material.map = tex; material.needsUpdate = true;
+      if (anim) anim.enabled = false;
+      __mediaStatus.videos[slotKey] = 'playing'; mediaStatus();
+      mediaLog('info', 'video playing: ' + slotKey);
+    }
+    video.addEventListener('canplay', swap);
+    video.addEventListener('loadeddata', swap);
+    video.addEventListener('playing', swap);
+    video.addEventListener('error', function () {
+      var code = video.error ? video.error.code : 'unknown';
+      mediaLog('warn', 'video error (fallback kept): ' + slotKey + ' code=' + code + ' ' + url);
+      if (!retried && !swapped) {
+        retried = true;
+        mediaLog('info', 'video retry: ' + slotKey);
+        try { video.src = url + (url.indexOf('?') >= 0 ? '&' : '?') + 'retry=1'; video.load(); video.play().catch(function () {}); } catch (e) { /* ignore */ }
+      } else if (!swapped) {
+        __mediaStatus.videos[slotKey] = 'failed'; mediaStatus();
+      }
     });
     var p = video.play();
-    if (p && typeof p.catch === 'function') p.catch(function () { /* autoplay blocked — fallback stays */ });
+    if (p && typeof p.catch === 'function') p.catch(function (err) {
+      __mediaStatus.videos[slotKey] = 'blocked'; mediaStatus();
+      mediaLog('warn', 'video autoplay blocked (will resume on next click): ' + slotKey + ' ' + (err && err.name ? err.name : ''));
+    });
   } catch (e) { /* keep the fallback */ }
   return material;
 }
@@ -251,6 +316,34 @@ function canvasTex(w, h, draw, rx, ry) {
   tex.colorSpace = THREE.SRGBColorSpace;
   if (rx) { tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(rx, ry); }
   return tex;
+}
+
+/* Animated procedural screen (JC-P3-05): a canvas texture that redraws
+   itself on a clock, so a screen VISIBLY MOVES even if its video never
+   loads (play-test #4: the plaza screen sat on its static fallback for
+   40 minutes and read as a billboard). Draw functions use only the
+   harness stub's canvas methods (fillRect / clearRect / fillText /
+   createLinearGradient). The returned object is { tex, enabled,
+   update(t) }; withVideo disables it when the real video swaps in.
+   No-op-ish in Node: update() runs the draw on the stub context, which
+   is harmless. */
+function makeScreenAnim(w, h, draw) {
+  var cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  var ctx = cv.getContext('2d');
+  var tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  var anim = {
+    tex: tex, enabled: true, last: -1,
+    update: function (t) {
+      if (!anim.enabled) return;
+      if (t - anim.last < 0.15) return;
+      anim.last = t;
+      draw(ctx, w, h, t);
+      tex.needsUpdate = true;
+    }
+  };
+  draw(ctx, w, h, 0);
+  return anim;
 }
 
 /* shade a hex colour by k (0..1 darker, >1 lighter) */
@@ -564,9 +657,15 @@ function crystalTexture() {
   });
 }
 
-/* Screens + billboard (procedural fallbacks for the media slots) */
-function tvTexture() {
-  return canvasTex(256, 144, function (g) {
+/* Screens + billboard (procedural fallbacks for the media slots).
+   JC-P3-05: the two video screens are ANIMATED procedural canvases
+   (makeScreenAnim), not static cards — a screen must visibly move even
+   if its mp4 never loads. withVideo swaps the real video in and
+   disables the animation. */
+var screenAnims = []; /* ticked in step(); each entry is a makeScreenAnim */
+export { screenAnims };
+function tvAnim() {
+  var anim = makeScreenAnim(256, 144, function (g, w, h, t) {
     g.fillStyle = '#1a1030'; g.fillRect(0, 0, 256, 144);
     g.fillStyle = '#ff5da2'; g.fillRect(0, 0, 256, 10);
     g.fillStyle = '#ffffff'; g.font = '900 34px system-ui, sans-serif';
@@ -575,21 +674,47 @@ function tvTexture() {
     g.fillText('BUBBLE TEA · CAKE · LIVE MUSIC', 128, 86);
     var cols = ['#ff5da2', '#7b2fbe', '#ffd21f', '#7fd4ff', '#5da85f'];
     var i;
-    for (i = 0; i < 5; i++) { g.fillStyle = cols[i]; g.fillRect(28 + i * 42, 108, 34, 18); }
+    for (i = 0; i < 5; i++) { g.fillStyle = cols[(i + Math.floor(t)) % 5]; g.fillRect(28 + i * 42, 108, 34, 18); }
+    /* rising steam wisps over the cups (animated, so the TV reads live) */
+    for (i = 0; i < 3; i++) {
+      var sy = 100 - ((t * 22 + i * 27) % 60);
+      g.fillStyle = 'rgba(255,255,255,' + (0.25 + 0.2 * ((i + Math.floor(t)) % 2)) + ')';
+      g.fillRect(60 + i * 60, sy, 5, 12);
+    }
   });
+  screenAnims.push(anim);
+  return anim;
 }
 
-function plazaScreenTexture() {
-  return canvasTex(512, 256, function (g) {
+function plazaScreenAnim() {
+  var anim = makeScreenAnim(512, 256, function (g, w, h, t) {
     var grad = g.createLinearGradient(0, 0, 0, 256);
     grad.addColorStop(0, '#2a1a5e'); grad.addColorStop(0.6, '#7b2fbe'); grad.addColorStop(1, '#ff5da2');
     g.fillStyle = grad; g.fillRect(0, 0, 512, 256);
+    /* skyline windows blinking on a 2 s cycle */
+    var i, j;
+    for (i = 0; i < 12; i++) {
+      for (j = 0; j < 4; j++) {
+        g.fillStyle = ((i + j + Math.floor(t * 2)) % 3 === 0) ? '#ffd21f' : 'rgba(255,210,31,0.25)';
+        g.fillRect(24 + i * 40, 30 + j * 14, 10, 8);
+      }
+    }
     g.fillStyle = '#ffffff'; g.font = '900 64px system-ui, sans-serif';
     g.textAlign = 'center'; g.fillText('DIAMOND', 256, 96); g.fillText('DOWNTOWN', 256, 166);
     g.font = '700 26px system-ui, sans-serif'; g.fillStyle = '#ffd9a0';
     g.fillText('JERICA’S CITY · NOW PLAYING', 256, 214);
-    g.fillStyle = '#ffd21f'; g.fillRect(196, 28, 24, 24); g.fillRect(292, 28, 24, 24);
+    /* street band with cars driving across (the movement that proves
+       the screen is a live display, not a billboard) */
+    g.fillStyle = '#1a1030'; g.fillRect(0, 222, 512, 34);
+    for (i = 0; i < 6; i++) {
+      var cx = ((t * 90 + i * 97) % 560) - 24;
+      g.fillStyle = i % 2 ? '#ffd21f' : '#ffffff';
+      g.fillRect(cx, 230 + (i % 2) * 12, 22, 5);
+      g.fillStyle = '#ff5da2'; g.fillRect(cx + 4, 236 + (i % 2) * 12, 14, 3);
+    }
   });
+  screenAnims.push(anim);
+  return anim;
 }
 
 function billboardTexture() {
@@ -821,28 +946,65 @@ export function buildDistrict() {
           new THREE.MeshStandardMaterial({ color: '#2a2a38', roughness: 0.4, metalness: 0.6 }));
         band.position.set(b.x, b.h * 0.5, b.z); group.add(band);
       }
-      /* striped awning over the plaza-facing ground floor */
-      var faceSouth = b.z < 0;
-      var faceZ = faceSouth ? b.z + b.d / 2 : b.z - b.d / 2;
-      var out = faceSouth ? 1 : -1;
-      var aw = new THREE.Mesh(new THREE.BoxGeometry(Math.min(b.w * 0.55, 9), 0.1, 1.5),
+      /* striped awning over the south ground floor. JC-P3-05: awnings
+         used to sit on the face toward z=0, so BAKERY/BOUTIQUE/ARCADE
+         wore theirs on the north face — invisible to the default
+         north-facing camera. The camera only ever sees SOUTH faces
+         (it looks north), so every awning goes on the south face —
+         EXCEPT the BOUTIQUE, whose south face is walled in by the
+         BAKERY (1 m alley, see below): its awning goes on the east
+         face, toward the plaza/spawn. */
+      var faceZ = b.z + b.d / 2;
+      var out = 1;
+      var eastFace = b.sign === 'BOUTIQUE';
+      var aw = new THREE.Mesh(eastFace
+        ? new THREE.BoxGeometry(1.5, 0.1, Math.min(b.d * 0.55, 9))
+        : new THREE.BoxGeometry(Math.min(b.w * 0.55, 9), 0.1, 1.5),
         new THREE.MeshStandardMaterial({ map: b.color === '#7fd4ff' || b.color === '#9fd4ff' ? awnTexBlue : awnTexPink, roughness: 0.85 }));
-      aw.position.set(b.x, 3.4, faceZ + out * 0.7);
-      aw.rotation.x = out * 0.45; aw.castShadow = true; group.add(aw);
-      var valance = new THREE.Mesh(new THREE.BoxGeometry(Math.min(b.w * 0.55, 9), 0.35, 0.06),
+      if (eastFace) { aw.position.set(b.x + b.w / 2 + 0.7, 3.4, b.z); aw.rotation.z = -0.45; }
+      else { aw.position.set(b.x, 3.4, faceZ + out * 0.7); aw.rotation.x = out * 0.45; }
+      aw.castShadow = true; group.add(aw);
+      var valance = new THREE.Mesh(eastFace
+        ? new THREE.BoxGeometry(0.06, 0.35, Math.min(b.d * 0.55, 9))
+        : new THREE.BoxGeometry(Math.min(b.w * 0.55, 9), 0.35, 0.06),
         new THREE.MeshStandardMaterial({ map: b.color === '#7fd4ff' || b.color === '#9fd4ff' ? awnTexBlue : awnTexPink, roughness: 0.85 }));
-      valance.position.set(b.x, 3.05, faceZ + out * 1.35); group.add(valance);
+      if (eastFace) valance.position.set(b.x + b.w / 2 + 1.35, 3.05, b.z);
+      else valance.position.set(b.x, 3.05, faceZ + out * 1.35);
+      group.add(valance);
     }
-    /* neon sign on the plaza-facing side */
+    /* neon sign on the south face. JC-P3-05: signs used to sit on the
+       face toward z=0, so BAKERY/BOUTIQUE/ARCADE wore theirs on the
+       north face — invisible to the default north-facing camera, which
+       only ever sees south faces. Every sign now faces south (+Z) —
+       EXCEPT the BOUTIQUE: its south face (z=20) is 1 m from the
+       BAKERY's north face (z=19), a dead alley no camera can see into,
+       so its sign faces east (+X), toward the plaza/spawn. */
     var sign = new THREE.Mesh(
       new THREE.PlaneGeometry(Math.min(b.w * 0.9, 14), 2.6),
       new THREE.MeshBasicMaterial({ map: signTexture(b.sign, '#ff5da2'), transparent: true, fog: false })
     );
     var signZ = b.z + b.d / 2 + 0.15;
-    if (b.z < 0) signZ = b.z + b.d / 2 + 0.15; else signZ = b.z - b.d / 2 - 0.15;
-    sign.position.set(b.x, Math.min(b.h - 2.5, 9), signZ);
-    if (b.z > 0) sign.rotation.y = Math.PI;
+    if (b.sign === 'BOUTIQUE') { sign.position.set(b.x + b.w / 2 + 0.15, Math.min(b.h - 2.5, 9), b.z); sign.rotation.y = Math.PI / 2; }
+    else sign.position.set(b.x, Math.min(b.h - 2.5, 9), signZ);
+    sign.name = 'sign-' + b.sign.toLowerCase().replace(/[^a-z]+/g, '-');
     group.add(sign);
+    /* JC-P3-05: photo storefront on the south-face ground floor. The
+       repeating facade texture reads as flat colour from the street
+       (play-test #4: "one uniform pink wall"), so each shop gets one
+       large non-repeating photo panel where the default camera can see
+       it. Procedural facade is the fallback if the photo never loads. */
+    var STORE_SLOTS = { 'BAKERY': 'facadeBakery', 'BOUTIQUE': 'facadeBoutique', 'ARCADE': 'facadeArcade', 'HOTEL': 'facadeHotel', 'STUDIO': 'facadeStudio' };
+    if (STORE_SLOTS[b.sign]) {
+      var stMat = withMedia(new THREE.MeshStandardMaterial({ map: facadeTexture(b.style, b.color), roughness: 0.85 }), STORE_SLOTS[b.sign]);
+      var storefront = new THREE.Mesh(
+        b.sign === 'BOUTIQUE'
+          ? new THREE.PlaneGeometry(Math.min(b.d * 0.85, 10), 3.0)
+          : new THREE.PlaneGeometry(Math.min(b.w * 0.85, 10), 3.0), stMat);
+      if (b.sign === 'BOUTIQUE') { storefront.position.set(b.x + b.w / 2 + 0.12, 1.9, b.z); storefront.rotation.y = Math.PI / 2; }
+      else storefront.position.set(b.x, 1.9, b.z + b.d / 2 + 0.12);
+      storefront.name = 'storefront-' + b.sign.toLowerCase();
+      group.add(storefront);
+    }
     if (b.tower) {
       /* crystal topper on Jerica Tower */
       var cry = new THREE.Mesh(
@@ -854,34 +1016,41 @@ export function buildDistrict() {
       /* plaza LED screen on the tower's plaza (south) face, below the sign */
       var scrFrame = new THREE.Mesh(new THREE.BoxGeometry(11.6, 6.1, 0.3), trimMat);
       scrFrame.position.set(b.x, 4.5, b.z + b.d / 2 + 0.1); group.add(scrFrame);
-      var scrMat = withVideo(new THREE.MeshBasicMaterial({ map: plazaScreenTexture(), fog: false }), 'plazaScreen');
+      var plazaAnim = plazaScreenAnim();
+      var scrMat = withVideo(new THREE.MeshBasicMaterial({ map: plazaAnim.tex, fog: false }), 'plazaScreen', plazaAnim);
       var scr = new THREE.Mesh(new THREE.PlaneGeometry(11, 5.5), scrMat);
       scr.position.set(b.x, 4.5, b.z + b.d / 2 + 0.28); scr.name = 'plaza-screen'; group.add(scr);
     }
     if (b.sign === 'ARCADE') {
-      /* billboard on the ARCADE west face (faces the plaza) */
-      var bbFrame = new THREE.Mesh(new THREE.BoxGeometry(0.3, 5.1, 9.6), trimMat);
-      bbFrame.position.set(b.x - b.w / 2 - 0.1, 13, b.z); group.add(bbFrame);
+      /* billboard on the ARCADE south face (JC-P3-05: it was on the
+         west face, which the default north-facing camera never sees —
+         play-test #4: "no skyline-dusk billboard". Lowered to y 5.5 so
+         it sits inside the camera's top edge from the street). */
+      var bbFrame = new THREE.Mesh(new THREE.BoxGeometry(9.6, 5.1, 0.3), trimMat);
+      bbFrame.position.set(b.x, 5.5, b.z + b.d / 2 + 0.1); group.add(bbFrame);
       var bbMat = withMedia(new THREE.MeshBasicMaterial({ map: billboardTexture(), fog: false }), 'billboard');
       var bb = new THREE.Mesh(new THREE.PlaneGeometry(9, 4.5), bbMat);
-      bb.position.set(b.x - b.w / 2 - 0.28, 13, b.z); bb.rotation.y = -Math.PI / 2;
+      bb.position.set(b.x, 5.5, b.z + b.d / 2 + 0.28);
       bb.name = 'billboard'; group.add(bb);
     }
   });
 
   /* JC-P3-04: two more real-photo posters on south faces (face the
-     plaza/spawn, above the signs). Visual only — not in solidMeshes,
-     never colliders. */
-  [['HOTEL', 'billboard2', 'poster-hotel'], ['PLAZA', 'billboard3', 'poster-plaza']].forEach(function (spec) {
+     plaza/spawn, above the signs). JC-P3-05: lowered to y 6 — at 13.5
+     they sat above the default camera's top edge from anywhere closer
+     than the far plaza. The HOTEL poster sits at y 5.5: from the street
+     facing it (10 m out) y 6 is 0.3 deg above the frame top. Visual
+     only — not in solidMeshes, never colliders. */
+  [['HOTEL', 'billboard2', 'poster-hotel', 5.5], ['PLAZA', 'billboard3', 'poster-plaza', 6]].forEach(function (spec) {
     var pb = null;
     WORLD.buildings.forEach(function (b) { if (b.sign === spec[0]) pb = b; });
     if (!pb) return;
     var faceZ = pb.z + pb.d / 2;
     var pFrame = new THREE.Mesh(new THREE.BoxGeometry(8.6, 4.6, 0.25), trimMat);
-    pFrame.position.set(pb.x, 13.5, faceZ + 0.12); group.add(pFrame);
+    pFrame.position.set(pb.x, spec[3], faceZ + 0.12); group.add(pFrame);
     var pMat = withMedia(new THREE.MeshBasicMaterial({ map: billboardTexture(), fog: false }), spec[1]);
     var poster = new THREE.Mesh(new THREE.PlaneGeometry(8, 4), pMat);
-    poster.position.set(pb.x, 13.5, faceZ + 0.28); poster.name = spec[2]; group.add(poster);
+    poster.position.set(pb.x, spec[3], faceZ + 0.28); poster.name = spec[2]; group.add(poster);
   });
 
   buildCafe(group, solidMeshes);
@@ -1073,49 +1242,65 @@ function buildCafe(group, solidMeshes) {
   panel(15.5, cx, c.maxZ - 0.23, Math.PI);
   panel(11.5, c.minX + 0.23, cz, Math.PI / 2);
   panel(11.5, c.maxX - 0.23, cz, -Math.PI / 2);
-  /* glowing sign over the door — JC-P3-04: the filler slab (y 5–7) sticks
-     out 0.4 m past the walls on every side, so a sign at minZ-0.3 / minX-0.3
-     sits INSIDE the slab and never renders. All three signs now sit 0.55
-     out: 0.15 proud of the filler/roof faces. */
-  var sign = new THREE.Mesh(new THREE.PlaneGeometry(9, 1.7),
+  /* glowing sign over the door — JC-P3-05: the y-6.1 signs sat above
+     the default camera's top edge from the spawn/plaza (the camera
+     looks 18° down, so the frame top is only ~14° above horizontal)
+     and the beam/floats sat outside the horizontal frustum entirely.
+     Scene-graph presence is not visibility. All three face signs now
+     sit at EYE LEVEL (y 3.1, just above the windows, below the filler
+     slab at y 5–7 so nothing can occlude them), where they land dead
+     centre in the default camera's frame from every approach. */
+  var sign = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.2),
     new THREE.MeshBasicMaterial({ map: signTexture('CRYSTAL CAFE', '#ff5da2'), transparent: true, fog: false }));
-  sign.position.set(c.doorX, 6.1, c.minZ - 0.55);
+  sign.position.set(c.doorX, 3.1, c.minZ - 0.55);
   sign.rotation.y = Math.PI; /* face north, toward the plaza */
   sign.name = 'cafe-sign-north';
   group.add(sign);
   /* JC-P3-03: the door is on the north face, but the spawn approach meets
      the blank west face and the plaza approach meets the blank south face —
      put the name on those faces too, so the building reads as the café
-     from every approach. (All three signs sit 0.55 out — 0.15 proud of
-     the filler slab, whose faces are 0.4 past the walls; JC-P3-04 fixed
-     the north/west signs being buried inside it.) */
-  var signS = new THREE.Mesh(new THREE.PlaneGeometry(9, 1.7),
+     from every approach. (JC-P3-05: dropped to eye level y 3.1; the
+     south sign is widened to 12 m so it reads from across the plaza.) */
+  var signS = new THREE.Mesh(new THREE.PlaneGeometry(12, 2.0),
     new THREE.MeshBasicMaterial({ map: signTexture('CRYSTAL CAFE', '#ff5da2'), transparent: true, fog: false }));
-  signS.position.set(cx, 6.1, c.maxZ + 0.55);
+  signS.position.set(cx, 3.1, c.maxZ + 0.55);
   signS.name = 'cafe-sign-south';
   group.add(signS); /* default plane normal faces south (+Z) */
-  var signW = new THREE.Mesh(new THREE.PlaneGeometry(9, 1.7),
+  var signW = new THREE.Mesh(new THREE.PlaneGeometry(7, 1.5),
     new THREE.MeshBasicMaterial({ map: signTexture('CRYSTAL CAFE', '#ff5da2'), transparent: true, fog: false }));
-  signW.position.set(c.minX - 0.55, 6.1, cz);
+  signW.position.set(c.minX - 0.55, 3.1, 18.5);
   signW.rotation.y = -Math.PI / 2; /* face west, toward the spawn approach */
   signW.name = 'cafe-sign-west';
   group.add(signW);
+  /* JC-P3-05: the door is around the north side — say so on the west
+     face, at eye level, so a player arriving from the spawn knows
+     where to go without orbiting. */
+  var signDoor = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 0.9),
+    new THREE.MeshBasicMaterial({ map: signTexture('DOOR ON NORTH SIDE', '#ffffff'), transparent: true, fog: false }));
+  signDoor.position.set(c.minX - 0.55, 4.45, 18.5);
+  signDoor.rotation.y = -Math.PI / 2;
+  signDoor.name = 'cafe-sign-door-hint';
+  group.add(signDoor);
   /* JC-P3-04: unmissable marker — the cafe must read from across the
-     plaza. A pink light beam rises from the roof and two crossed
-     floating signs hover above it. Visual only, never in solidMeshes,
-     never a collider, never in the door gap. */
+     plaza. JC-P3-05: the beam + floating signs were at the cafe centre
+     (20, 20), which sits at a 55–63° bearing from the plaza/spawn
+     camera — outside its ±50° horizontal frustum — so no player ever
+     saw them. They now rise from the cafe's SOUTH-WEST roof corner
+     (13, 26), which the plaza camera looks straight at (33° bearing),
+     thicker and brighter so they read at a glance. Visual only, never
+     in solidMeshes, never a collider, never in the door gap. */
   var beam = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.7, 1.1, 26, 12, 1, true),
-    new THREE.MeshBasicMaterial({ color: '#ff5da2', transparent: true, opacity: 0.25, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })
+    new THREE.CylinderGeometry(1.4, 2.0, 26, 12, 1, true),
+    new THREE.MeshBasicMaterial({ color: '#ff5da2', transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })
   );
-  beam.position.set(cx, roofH + 0.5 + 13, cz); beam.name = 'cafe-beam'; group.add(beam);
+  beam.position.set(13, roofH + 0.5 + 13, 26); beam.name = 'cafe-beam'; group.add(beam);
   var beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.9),
     new THREE.MeshStandardMaterial({ color: '#ff5da2', emissive: '#ff2bd1', emissiveIntensity: 1.6, roughness: 0.2 }));
-  beacon.position.set(cx, roofH + 0.8, cz); beacon.name = 'cafe-beacon'; group.add(beacon);
+  beacon.position.set(13, roofH + 0.8, 26); beacon.name = 'cafe-beacon'; group.add(beacon);
   [0, Math.PI / 2].forEach(function (ry) {
     var fs = new THREE.Mesh(new THREE.PlaneGeometry(10, 1.9),
       new THREE.MeshBasicMaterial({ map: signTexture('CRYSTAL CAFE', '#ff5da2'), transparent: true, side: THREE.DoubleSide, fog: false }));
-    fs.position.set(cx, 10.4, cz); fs.rotation.y = ry; fs.name = 'cafe-float-sign'; group.add(fs);
+    fs.position.set(14, 7.8, 24); fs.rotation.y = ry; fs.name = 'cafe-float-sign'; group.add(fs);
   });
   /* JC-P3-03: glowing door frame so the doorway itself reads at street
      level from the north side. Visual only — not a collider, not in the
@@ -1126,10 +1311,38 @@ function buildCafe(group, solidMeshes) {
     trim.position.set(c.doorX + s * (c.doorHalf + 0.15), 1.3, c.minZ - 0.25);
     group.add(trim);
   });
+  /* JC-P3-05: glowing ground path from the plaza approach, around the
+     west side, to the north-face door. The default camera looks north
+     and slightly down, so the GROUND is always in frame — a trail on
+     it is the one cue that cannot miss the frustum. Dashes run from
+     the spawn-side sidewalk (6, 22) east to the cafe's west wall,
+     north along it, then east to the door approach; a pink welcome
+     mat marks the doorway itself. Visual only — never in solidMeshes,
+     never colliders; the route stays clear of the umbrella tables. */
+  var pathMat = new THREE.MeshBasicMaterial({ color: '#ff5da2', transparent: true, opacity: 0.85, fog: false });
+  var pathPts = [];
+  var px, pz;
+  for (px = 6; px <= 10; px += 1.6) pathPts.push([px, 22]);
+  for (pz = 20.4; pz >= 12; pz -= 1.6) pathPts.push([10, pz]);
+  for (px = 11.6; px <= 20; px += 1.6) pathPts.push([px, 11]);
+  pathPts.forEach(function (p) {
+    var dash = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 1.1), pathMat);
+    dash.rotation.x = -Math.PI / 2;
+    dash.position.set(p[0], 0.04, p[1]);
+    dash.name = 'cafe-path-dash';
+    group.add(dash);
+  });
+  var mat2 = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.6),
+    new THREE.MeshBasicMaterial({ color: '#ff2bd1', transparent: true, opacity: 0.9, fog: false }));
+  mat2.rotation.x = -Math.PI / 2;
+  mat2.position.set(c.doorX, 0.04, c.minZ - 1.6);
+  mat2.name = 'cafe-door-mat';
+  group.add(mat2);
   /* wall TV on the east interior wall (MEDIA_SLOTS.cafeTv) */
   var tvFrame = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.6, 2.7), trimMat);
   tvFrame.position.set(c.maxX - 0.22, 2.9, 20); group.add(tvFrame);
-  var tvMat = withVideo(new THREE.MeshBasicMaterial({ map: tvTexture(), fog: false }), 'cafeTv');
+  var cafeTvAnim = tvAnim();
+  var tvMat = withVideo(new THREE.MeshBasicMaterial({ map: cafeTvAnim.tex, fog: false }), 'cafeTv', cafeTvAnim);
   var tv = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.35), tvMat);
   tv.position.set(c.maxX - 0.3, 2.9, 20); tv.rotation.y = -Math.PI / 2; tv.name = 'cafe-tv'; group.add(tv);
   /* counter */
@@ -1395,6 +1608,7 @@ export function boot() {
   var input = createInput(stage, { autoLock: true });
   stage.addEventListener('click', function () {
     if (!input.isTouch && !input.locked) { try { input.lockPointer(); } catch (e) { /* ignore */ } }
+    resumeVideos(); /* JC-P3-05: a click is a gesture — resume any video the autoplay policy blocked at boot */
   });
 
   G = {
@@ -1462,11 +1676,15 @@ function step() {
   var st = G.input.poll();
   var p = G.player;
 
-  /* look: orbit camera */
+  /* look: orbit camera. JC-P3-05: pitch was capped at 1.0 rad (57°) —
+     orbiting into the cafe wall pulled the camera to 1.6 m and tipped
+     it nearly straight down, which read as "stuck / pitched steeply
+     down" (play-test #4). Pitch now caps at 0.55 rad (31°) and the
+     raycast clamp never pulls the camera closer than 2.2 m. */
   G.cam.yaw -= st.lookX;
   G.cam.pitch += st.lookY;
   if (G.cam.pitch < 0.05) G.cam.pitch = 0.05;
-  if (G.cam.pitch > 1.0) G.cam.pitch = 1.0;
+  if (G.cam.pitch > 0.55) G.cam.pitch = 0.55;
 
   /* HUD toggle (U) + help (H) — edges from the input state */
   if (st.hud) setHudVisible(!G.hudVisible);
@@ -1513,8 +1731,7 @@ function step() {
   poseAvatar(G.pivots, { phase: p.walkPhase, speedNorm: speedNorm, airborne: !p.grounded, sprint: sprint, t: t });
 
   /* camera: orbit behind Jerica, raycast-clamped out of buildings */
-  _target.x = p.x; _target.y = p.y + 1.5; _target.z = p.z;
-  var desired = cameraDesired(_target, G.cam.yaw, G.cam.pitch, G.cam.dist);
+  _target.x = p.x; _target.y = p.y + 1.5; _target.z = p.z;  var desired = cameraDesired(_target, G.cam.yaw, G.cam.pitch, G.cam.dist);
   var dir = G.tmpV.set(desired.x - _target.x, desired.y - _target.y, desired.z - _target.z);
   var len = dir.length();
   var dist = G.cam.dist;
@@ -1523,7 +1740,7 @@ function step() {
     G.raycaster.set(_target, dir);
     G.raycaster.far = len;
     var hits = G.raycaster.intersectObjects(G.solidMeshes, false);
-    if (hits.length) dist = Math.max(1.6, hits[0].distance - 0.4);
+    if (hits.length) dist = Math.max(2.2, hits[0].distance - 0.4);
   }
   var finalPos = cameraDesired(_target, G.cam.yaw, G.cam.pitch, dist);
   var k = 1 - Math.exp(-14 * dt);
@@ -1554,6 +1771,12 @@ function step() {
     var txt = label + ' · ' + (!p.grounded ? 'Jumping' : sprinting ? 'Sprinting' : moving > 0.5 ? 'Walking' : 'Standing');
     if (where._last !== txt) { where._last = txt; where.textContent = txt; }
   }
+
+  /* animated procedural screens (JC-P3-05): redraw the plaza screen +
+     cafe TV canvases a few times a second so they visibly move even
+     when their mp4 never loads; withVideo disables an anim when the
+     real video swaps in. */
+  for (var si = 0; si < screenAnims.length; si++) screenAnims[si].update(t);
 
   G.renderer.render(G.scene, G.camera);
 }

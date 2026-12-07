@@ -37,9 +37,11 @@ function start() {
     }
   } catch (e) { /* fullscreen is optional */ }
   /* Cache discipline (JC-P2-11 lesson): versioned URL, bump ?v= on change.
-     ?v=4 (JC-P3-04): visual polish — de-blockified skyline, skins,
-     media slots, cafe signs unburied + beam, sprint pill fix. */
-  import('/game/jerica-game.js?v=4').catch(showImportError);
+     ?v=5 (JC-P3-05): cafe signs at eye level, beam/floats moved to the
+     cafe SW corner, ground path to the door, signs/awnings/posters/
+     billboard on south faces, video loading observable + retried,
+     animated screen fallbacks, camera pitch capped. */
+  import('/game/jerica-game.js?v=5').catch(showImportError);
 }
 
 function exitGame() {
