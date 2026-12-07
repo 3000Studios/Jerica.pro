@@ -1,0 +1,67 @@
+/* Jerica's City — playable slice styles (JC-P3-01). Pink / crystal theme.
+   The game shell mirrors Jadon's /city/ layout: #game fills the viewport,
+   #stage holds the WebGL canvas, #app overlays the HUD. */
+
+/* ---- start screen ---- */
+.controls-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: 1.25rem 0; }
+.controls-grid h2 { font-size: 1rem; margin: 0 0 .25rem; }
+.controls-grid p { margin: 0; }
+@media (max-width: 640px) { .controls-grid { grid-template-columns: 1fr; } }
+.btn--play { cursor: pointer; }
+
+/* ---- game shell ---- */
+body.playing { overflow: hidden; }
+body.playing .site-header, body.playing .site-footer, body.playing #start { display: none; }
+.game { position: fixed; inset: 0; z-index: 40; background: #080b16; }
+.game[hidden] { display: none; }
+.stage { position: absolute; inset: 0; }
+.stage canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.app { position: absolute; inset: 0; pointer-events: none; }
+.app[hidden] { display: none; }
+.app button, .app .panel { pointer-events: auto; }
+
+.loader { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .75rem; background: #080b16; color: #f4f8ff; z-index: 50; transition: opacity .35s; }
+.loader.done { opacity: 0; pointer-events: none; }
+.loader__dot { font-size: 2.5rem; animation: bob 1.2s ease-in-out infinite; }
+@keyframes bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+.loader p { margin: 0; font-weight: 700; }
+
+.err { position: absolute; top: 1rem; left: 50%; transform: translateX(-50%); z-index: 60; max-width: min(92vw, 560px); background: #3a1020; border: 2px solid #ff365e; color: #ffe9ef; border-radius: 12px; padding: .9rem 1.1rem; }
+.err h2 { margin: 0 0 .3rem; font-size: 1.05rem; }
+.err p { margin: 0 0 .6rem; }
+
+/* ---- HUD ---- */
+.hud { position: absolute; z-index: 20; display: flex; gap: .5rem; align-items: flex-start; }
+.hud--tl { top: .75rem; left: .75rem; flex-direction: column; }
+.hud--tr { top: .75rem; right: .75rem; }
+.hud--bc { bottom: .75rem; left: 50%; transform: translateX(-50%); }
+.hud--hidden .hud--tl, .hud--hidden .hud--tr, .hud--hidden .hud--bc { display: none; }
+.objective { background: rgba(8, 11, 22, .78); border: 2px solid #ff5da2; color: #ffe9f6; border-radius: 12px; padding: .5rem .8rem; font-weight: 800; max-width: min(78vw, 430px); backdrop-filter: blur(3px); }
+.objective.done { border-color: #b6ff42; color: #eaffd0; }
+.where { background: rgba(8, 11, 22, .6); color: #cfe8ff; border-radius: 999px; padding: .25rem .7rem; font-size: .85rem; font-weight: 700; }
+.hbtn { background: rgba(8, 11, 22, .78); color: #f4f8ff; border: 2px solid #00f5ff; border-radius: 999px; padding: .45rem .9rem; font: 800 .9rem system-ui, sans-serif; cursor: pointer; backdrop-filter: blur(3px); }
+.hbtn--exit { border-color: #ff365e; }
+.hudbtn { position: absolute; z-index: 30; top: 3.4rem; right: .75rem; }
+#hint span { background: rgba(8, 11, 22, .6); color: #dfe9ff; border-radius: 999px; padding: .3rem .8rem; font-size: .85rem; white-space: nowrap; }
+#hint kbd, .panel kbd { background: #1b2340; border: 1px solid #4a5a8a; border-bottom-width: 2px; border-radius: 4px; padding: 0 .3rem; font: 700 .85em system-ui, sans-serif; }
+
+.toast { position: absolute; z-index: 25; top: 4.5rem; left: 50%; transform: translateX(-50%); background: rgba(8, 11, 22, .85); border: 2px solid #b6ff42; color: #eaffd0; border-radius: 12px; padding: .6rem 1rem; font-weight: 800; text-align: center; max-width: 92vw; }
+
+/* ---- help panel ---- */
+.panel { position: absolute; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; background: rgba(4, 6, 16, .72); padding: 1rem; }
+.panel[hidden] { display: none; }
+.panel__box { background: #101728; color: #f4f8ff; border: 2px solid #ff5da2; border-radius: 16px; padding: 1.2rem 1.4rem; max-width: 560px; max-height: 88vh; overflow: auto; }
+.panel__box h2 { margin: 0 0 .5rem; }
+.panel__box h3 { margin: .9rem 0 .25rem; }
+.panel__box p { margin: .3rem 0; line-height: 1.5; }
+.panel__note { color: #b9c4e8; font-size: .92rem; }
+.panel__row { display: flex; gap: .6rem; flex-wrap: wrap; margin-top: .9rem; }
+
+/* ---- touch ---- */
+#touch { position: absolute; inset: 0; z-index: 15; display: none; pointer-events: none; }
+#touch .tbtn { pointer-events: auto; }
+@media (pointer: coarse) {
+  #hint { display: none; }
+  .hudbtn { top: auto; bottom: .75rem; right: .75rem; }
+  .objective { max-width: 62vw; font-size: .9rem; }
+}

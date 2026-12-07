@@ -2,13 +2,18 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Play the City &middot; Jerica&rsquo;s City</title>
-<meta name="description" content="The full playable city arrives in Phase 3 — here is what is playable today.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Play Jerica's City · Diamond Downtown · jerica.pro</title>
+<meta name="description" content="Play the first slice of Jerica's City free in your browser: walk Diamond Downtown as Jerica, explore the streets, and find the Crystal Café.">
 <meta name="theme-color" content="#080B16">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/assets/jerica/site.css">
+<!-- ?v=1 cache-bust (JC-P2-11 lesson): bump on every change -->
+<link rel="stylesheet" href="/game/game.css?v=1">
+<script type="importmap">
+{ "imports": { "three": "/lib/three.module.min.js", "three/addons/": "/lib/addons/" } }
+</script>
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to content</a>
@@ -17,27 +22,72 @@
 <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
 <nav class="site-nav" id="site-nav" aria-label="Main navigation"><ul><li><a href="/">Home</a></li><li><a href="/city/">City Hub</a></li><li><a href="/districts/">Districts</a></li><li><a href="/tower/">Tower</a></li><li><a href="/jeep/">Jeep</a></li><li><a href="/radio/">Radio</a></li><li><a href="/aquarium/">Aquarium</a></li></ul></nav>
 </div></header>
+
 <main id="main">
-
-<section class="hero">
-<p class="eyebrow">Play</p>
+<!-- ============ start screen: the PLAY entry ============ -->
+<section class="hero" id="start">
+<p class="eyebrow">Play · District 1 · First playable slice</p>
 <h1>Play the City</h1>
-<p>The full playable city — streets to walk, districts to explore, the Turbo Jeep to drive, missions to play — <strong>arrives in Phase 3</strong>. It does not exist yet, and this page will not pretend otherwise.</p>
+<p>Walk <strong>Diamond Downtown</strong> as Jerica. Explore the plaza, the streets and the skyline — and find the <strong>Crystal Café</strong>, the one building you can actually walk inside.</p>
 <div class="btn-row">
-<a class="btn" href="/game-opener.html">Watch the city intro</a>
+<button id="playBtn" class="btn btn--play" type="button"><span aria-hidden="true">▶</span> Play Diamond Downtown</button>
+<a class="btn secondary" href="/game-opener.html">Watch the city intro</a>
 </div>
-</section>
-<section>
-<h2>What IS playable today</h2>
-<div class="grid">
-<article class="card"><h3>The Aquarium</h3><p>The living liquid aquarium is live right now. Touch the water, swirl the colours, double-tap to change the flow — and meet Chunk, the mascot.</p><p><a href="/aquarium/">Play the Aquarium</a></p></article>
-<article class="card"><h3>Chunk</h3><p>Chunk lives in the Aquarium. Tilt, drag, shake or fling him — he bounces, spins, loses his hat, and talks back with kid-safe lines.</p><p><a href="/aquarium/">Meet Chunk</a></p></article>
-<article class="card"><h3>Radio</h3><p>One verified jazz track plays while you explore. Press play — it never autoplays.</p><p><a href="/radio/">Listen to the Radio</a></p></article>
+<div class="controls-grid">
+<div><h2>Keyboard + mouse</h2><p><kbd>WASD</kbd> move · <kbd>Mouse</kbd> look (click the scene first) · <kbd>Space</kbd> jump · <kbd>Shift</kbd> sprint (or double-tap <kbd>W</kbd>) · <kbd>U</kbd> hide / show HUD · <kbd>Esc</kbd> help</p></div>
+<div><h2>Touch</h2><p>Left stick to move · drag the right side to look · <kbd>JUMP</kbd> to jump · <kbd>RUN</kbd> to sprint · the eye button hides the HUD</p></div>
 </div>
-<p class="note"><strong>There is no fake Play button on this page.</strong> When the playable city is real, the button will be here — and it will work.</p>
+<p class="note"><strong>Honest slice:</strong> District 1 only — districts 2–12, shops, missions, vehicles and multiplayer are not built yet. Every building except the Crystal Café is exterior-only. There is <strong>no music yet</strong> — the jazz track arrives with the radio fix. Your spot in the city saves on this device.</p>
 </section>
 
+<!-- ============ the game (hidden until PLAY) ============ -->
+<div id="game" class="game" hidden>
+  <div id="loader" class="loader" role="status" aria-live="polite">
+    <div class="loader__dot" aria-hidden="true">💎</div>
+    <p id="loaderTxt">Getting the city ready</p>
+  </div>
+  <div id="err" class="err" role="alert" hidden></div>
+
+  <div id="stage" class="stage"></div>
+  <div id="app" class="app" hidden>
+    <div id="touch"></div>
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+    <div id="hud" class="hud">
+      <div class="hud hud--tl">
+        <div id="objective" class="objective">⭐ Find the Crystal Café</div>
+        <div id="where" class="where">Diamond Downtown</div>
+      </div>
+      <div class="hud hud--tr">
+        <button id="helpBtn" class="hbtn" type="button">Help</button>
+        <button id="exitBtn" class="hbtn hbtn--exit" type="button">Exit</button>
+      </div>
+      <div id="hint" class="hud hud--bc">
+        <span><kbd>WASD</kbd> move · <kbd>Space</kbd> jump · <kbd>Shift</kbd> sprint · <kbd>U</kbd> hide HUD</span>
+      </div>
+    </div>
+    <button id="hudBtn" class="hbtn hudbtn" type="button" aria-label="Hide or show the heads-up display" aria-pressed="false" title="Hide / show HUD">👁</button>
+
+    <section id="helpPanel" class="panel" role="dialog" aria-modal="true" aria-labelledby="helpTitle" hidden>
+      <div class="panel__box">
+        <h2 id="helpTitle">How to play</h2>
+        <p><strong>Goal:</strong> find the Crystal Café — the pink building with the glowing sign, south-east of the plaza. Walk through its doorway to go inside.</p>
+        <h3>Keyboard + mouse</h3>
+        <p><kbd>WASD</kbd> move · <kbd>Mouse</kbd> look (click the scene to capture it) · <kbd>Space</kbd> jump · <kbd>Shift</kbd> sprint, or double-tap <kbd>W</kbd> and hold · <kbd>U</kbd> hide / show HUD · <kbd>Esc</kbd> this panel</p>
+        <h3>Touch</h3>
+        <p>Left stick to move · drag the right side to look · <kbd>JUMP</kbd> jump · <kbd>RUN</kbd> sprint · the eye button (top right of the screen) hides the HUD — tap it again to bring it back.</p>
+        <p class="panel__note">What is here: Diamond Downtown, the plaza, Jerica Tower (look, don't climb — exterior only), and the Crystal Café interior. What is not here yet: districts 2–12, shops, missions, the Turbo Jeep, multiplayer, music.</p>
+        <div class="panel__row">
+          <button id="startOver" class="hbtn" type="button">Start over (clear save)</button>
+          <button id="helpClose" class="btn btn--play" type="button">Keep playing</button>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+<noscript><p class="notice">Jerica's City needs JavaScript turned on to play.</p></noscript>
 </main>
+
 <footer class="site-footer"><div class="footer-inner">
 <p>&copy; <span id="year">2026</span> 3000 Studios &middot; Jerica&rsquo;s City is free to play.</p>
 <nav aria-label="Footer">
@@ -47,5 +97,7 @@
 <a href="/city/">City Hub</a>
 </nav></div></footer>
 <script src="/assets/jerica/site.js" defer></script>
+<!-- ?v=1 cache-bust (JC-P2-11 lesson): bump on every change -->
+<script type="module" src="/game/game-page.js?v=1"></script>
 </body>
 </html>
