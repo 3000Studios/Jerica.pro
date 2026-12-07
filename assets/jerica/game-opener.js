@@ -23,6 +23,7 @@ const els = {
   audioNote: $('audio-note'),
   continueBtn: $('continue-btn'),
   endCard: $('end-card'),
+  replay2: $('replay-btn-2'),
   resumeCard: $('resume-card'),
   resumeGo: $('resume-go'),
   resumeWatch: $('resume-watch'),
@@ -97,12 +98,12 @@ applyAudio();
 // Three.js scene
 // ---------------------------------------------------------------------------
 let renderer, scene, camera, clock;
-let sun, sunLight, hemi, skyDawn, skyDay;
+let sun, sunGlow, sunLight, hemi, skyDawn, skyDay;
 let cars = [], peds = [], birds = [], dogs = [], signs = [];
 let fountain, fountainGeo, train, trainCars = [], plane, planeLight, jeep, jeepWheels = [];
 let towerBeacon;
 let animId = 0;
-let lastNow = 0;
+let loopAlive = false;
 
 function textTexture(text, { w = 512, h = 128, bg = '#101728', fg = '#00f5ff', font = 'bold 64px system-ui, sans-serif' } = {}) {
   const c = document.createElement('canvas');
@@ -273,11 +274,38 @@ function buildScene() {
   scene.add(sunLight);
   scene.add(new THREE.AmbientLight(0x22304d, 0.5));
 
-  // Sun disc
-  sun = new THREE.Mesh(new THREE.SphereGeometry(3.2, 20, 14),
-    new THREE.MeshBasicMaterial({ color: 0xffb000 }));
-  sun.position.set(60, -4, -70);
+  // Sun disc — NW of the tower so it stays inside the camera's view for the
+  // whole orbit. ROUND-3 FIX (JC-P2-12): the old spot (60, y, -70) sat
+  // behind-right of the camera for the entire 42s — NDC x 1.38 -> 5.17,
+  // never in frustum, and it started at y=-4 (underground). The new spot
+  // (-28, y, -85) was picked by a frustum+occlusion search over the real
+  // skyline (ledger/round3/sun-search.mjs): centre visible at 7 of 8 re-test
+  // sample times, disc-top visible at 8 of 8 (it peeks over the skyline
+  // from the first seconds). Radius 5 so it reads as a disc, fog:false so
+  // dawn fog never dims it.
+  sun = new THREE.Mesh(new THREE.SphereGeometry(5, 24, 16),
+    new THREE.MeshBasicMaterial({ color: 0xffb000, fog: false }));
+  sun.name = 'sun-disc';
+  sun.position.set(-28, 2, -85);
   scene.add(sun);
+  // Glow halo so the disc reads even while small on the horizon.
+  const glowCanvas = document.createElement('canvas');
+  glowCanvas.width = 128; glowCanvas.height = 128;
+  const gg = glowCanvas.getContext('2d');
+  const grad = gg.createRadialGradient(64, 64, 4, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(255, 190, 60, 0.9)');
+  grad.addColorStop(0.35, 'rgba(255, 140, 40, 0.45)');
+  grad.addColorStop(1, 'rgba(255, 120, 30, 0)');
+  gg.fillStyle = grad; gg.fillRect(0, 0, 128, 128);
+  const glowTex = new THREE.CanvasTexture(glowCanvas);
+  glowTex.colorSpace = THREE.SRGBColorSpace;
+  sunGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTex, transparent: true, depthWrite: false, fog: false,
+  }));
+  sunGlow.name = 'sun-glow';
+  sunGlow.scale.set(44, 44, 1);
+  sunGlow.position.copy(sun.position);
+  scene.add(sunGlow);
 
   // Ground + streets
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(260, 260),
@@ -444,6 +472,7 @@ function buildScene() {
   const carColors = [0xff365e, 0xffb000, 0x00f5ff, 0xb6ff42, 0xf4f8ff, 0x9d4dff];
   for (let i = 0; i < 10; i++) {
     const c = makeCar(carColors[i % carColors.length]);
+    c.name = 'traffic-car';
     const lane = i % 2 === 0 ? { hw: 14, hd: 14 } : { hw: 28, hd: 28 };
     c.userData = { s: i * 17, speed: 5 + (i % 4), hw: lane.hw, hd: lane.hd, dir: i % 3 === 0 ? -1 : 1 };
     scene.add(c);
@@ -486,6 +515,7 @@ function buildScene() {
 
   // Jerica's Turbo Jeep on its street loop around the plaza
   jeep = makeJeep();
+  jeep.name = 'turbo-jeep';
   scene.add(jeep);
 
   clock = new THREE.Clock();
@@ -496,12 +526,16 @@ function applyPhase(t) {
   // Sky + sun + light: dawn -> sunrise -> morning
   scene.background.copy(skyDawn).lerp(skyDay, k);
   scene.fog.color.copy(scene.background);
-  const sunK = Math.min(1, Math.max(0, (t - 4) / 18));
-  sun.position.y = -4 + sunK * 34;
+  // Sunrise starts at t=2 so the disc is already on the horizon by ~5%;
+  // it climbs 2 -> 38 over the next 12s (fast enough to clear the skyline
+  // buildings by the 18% sample — see sun-search.mjs).
+  const sunK = Math.min(1, Math.max(0, (t - 2) / 12));
+  sun.position.y = 2 + sunK * 36;
+  if (sunGlow) sunGlow.position.copy(sun.position);
   sun.material.color.setHex(sunK < 0.5 ? 0xff7a2a : 0xffb000);
   sunLight.intensity = 0.4 + k * 1.6;
   sunLight.color.setHex(k < 0.4 ? 0xff9a3c : 0xfff2d8);
-  sunLight.position.set(40, 4 + sunK * 40, -20);
+  sunLight.position.set(-28, 6 + sunK * 40, -85);
   hemi.intensity = 0.5 + k * 0.7;
   // Storefront signs flick on from ~40% through the sequence
   const signK = Math.min(1, Math.max(0, (t - 16) / 8));
@@ -527,6 +561,7 @@ function applyPhase(t) {
 }
 
 function animate(now) {
+  loopAlive = true;
   animId = requestAnimationFrame(animate);
   const dt = Math.min(0.05, clock ? clock.getDelta() : 0.016);
   const elapsed = (now || 0) / 1000;
@@ -535,7 +570,7 @@ function animate(now) {
     if (state.t >= DURATION) { finish(false); }
   }
   const t = Math.min(state.t, DURATION);
-  applyPhase(reducedMotion ? DURATION : t);
+  applyPhase(state.ended ? DURATION : (reducedMotion ? DURATION : t));
 
   // Ambient motion runs on wall-clock time so the end frame stays alive.
   for (const c of cars) {
@@ -611,12 +646,37 @@ function animate(now) {
     jeep.rotation.y = p.angle;
     for (const w of jeepWheels) w.rotation.z += dt * 6;
   }
-  // Slow camera orbit ending centred on Jerica Tower
+  // Slow camera orbit ending centred on Jerica Tower, with a street-level
+  // beat mid-sequence (t 12-28) so the traffic is actually in frame.
+  // ROUND-3 FIX (JC-P2-12): the old orbit aimed at y=16-22, so the streets
+  // sat at the very bottom edge — cars measured NDC y -0.4..-1.4, 2-5% of
+  // screen height, 1-3 cars below the frame entirely. The beat drops the
+  // camera to the SE corner looking NNW across the z=14 / x=14 streets.
+  // The street spot (30,6,22) and fast 12-14s swoop were picked with the
+  // occlusion search: the swoop path clears building (35,35) by 1.1 units
+  // (the (30,6,30) spot's path flew straight through it).
   const ck = reducedMotion ? 1 : Math.min(1, t / DURATION);
   const ang = 0.78 - ck * 0.45;
   const radius = 58 - ck * 14;
-  camera.position.set(7 + Math.cos(ang) * radius, 12 + ck * 10, 7 + Math.sin(ang) * radius);
-  camera.lookAt(7, 16 + ck * 6, 7);
+  const orbitPos = new THREE.Vector3(7 + Math.cos(ang) * radius, 12 + ck * 10, 7 + Math.sin(ang) * radius);
+  const orbitTarget = new THREE.Vector3(7, 16 + ck * 6, 7);
+  const streetPos = new THREE.Vector3(30, 6, 22);
+  const streetTarget = new THREE.Vector3(2, 2, -6);
+  const smooth = (a, b, x) => {
+    const u = Math.min(1, Math.max(0, (x - a) / (b - a)));
+    return u * u * (3 - 2 * u);
+  };
+  const beat = reducedMotion ? 0 : smooth(12, 14, t) * (1 - smooth(24, 28, t));
+  const camPos = orbitPos.lerp(streetPos, beat);
+  const camTarget = orbitTarget.lerp(streetTarget, beat);
+  camera.position.copy(camPos);
+  camera.lookAt(camTarget);
+  // Widen slightly on the street beat so more of the road fits in frame.
+  const fov = 55 + beat * 8;
+  if (Math.abs(camera.fov - fov) > 0.01) {
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+  }
 
   renderer.render(scene, camera);
 }
@@ -640,10 +700,21 @@ function finish(skipped) {
 }
 
 function startSequence() {
+  // ROUND-3 FIX (JC-P2-12): full restart reset. The old version reset
+  // t/ended/running but not the frame clock, not the resume card, and never
+  // guaranteed the rAF loop was still alive — and the end-card "Watch it
+  // again" button had NO module-side wiring at all (it depended on an inline
+  // script synthesising a click on Replay). All three are fixed here.
   state.t = 0;
   state.ended = false;
   state.running = !reducedMotion;
+  if (clock) clock.start(); // reset the frame clock so the first dt is ~0
   els.endCard.hidden = true;
+  if (els.resumeCard) els.resumeCard.hidden = true;
+  if (!loopAlive) { // rAF loop was cancelled (e.g. tab hidden): restart it
+    loopAlive = true;
+    animId = requestAnimationFrame(animate);
+  }
   if (reducedMotion) {
     // Still sunrise frame + Continue, no animated sequence.
     applyPhase(DURATION);
@@ -654,9 +725,16 @@ function startSequence() {
   applyPhase(0);
 }
 
+// Direct restart entry point for the end-card button (see game-opener.html).
+window.__gameOpenerRestart = startSequence;
+
 // Controls — every one wired, none dead.
 els.skip.addEventListener('click', () => finish(true));
 els.replay.addEventListener('click', () => { startSequence(); });
+// ROUND-3 FIX: the end-card "Watch it again" button is wired directly in the
+// module now (it used to depend on an inline script synthesising a click on
+// Replay — a single fragile hop; if that delegation missed, the button was dead).
+if (els.replay2) els.replay2.addEventListener('click', () => { startSequence(); });
 els.continueBtn.addEventListener('click', () => markSeen());
 if (els.resumeGo) els.resumeGo.addEventListener('click', () => markSeen());
 if (els.resumeWatch) els.resumeWatch.addEventListener('click', () => {
@@ -681,16 +759,15 @@ window.addEventListener('resize', () => {
 
 document.addEventListener('visibilitychange', () => {
   if (!clock) return;
-  if (document.hidden) cancelAnimationFrame(animId);
-  else { clock.getDelta(); animId = requestAnimationFrame(animate); }
+  if (document.hidden) { cancelAnimationFrame(animId); loopAlive = false; }
+  else { clock.getDelta(); loopAlive = true; animId = requestAnimationFrame(animate); }
 });
 
 // Boot
 try {
   buildScene();
   window.__gameOpenerReady = true;
-  startSequence();
-  animId = requestAnimationFrame(animate);
+  startSequence(); // requests the first frame itself (see loopAlive guard)
 } catch (err) {
   document.body.classList.add('no-webgl');
   els.phase.textContent = '3D preview unavailable here — the city is still waiting below';
