@@ -24,10 +24,30 @@
    and codec all check out), screens get an animated procedural
    fallback so they visibly move even if the video never loads, camera
    pitch capped so it cannot pitch steeply down into a wall. Collision
-   model UNTOUCHED — door gap, colliders and footprints exactly as V4. */
+   model UNTOUCHED — door gap, colliders and footprints exactly as V4.
+   V6 (JC-P3-06, rebased onto P3-05 HEAD 2176c099): apartment, shop +
+   customization, DAD visits, shadows/reflections + quality toggle,
+   phone menu, blue webs, Sky Climb course, puppy companion, SFX +
+   3000 Studios radio shuffle. The 10 feature modules live in /game/
+   and are wired by the initP306Modules() hook in boot(); every module
+   init is guarded so a failing module can never kill boot. Save is v6,
+   additive — old v4/v5 saves {x, z, foundCafe, t} load fine with
+   defaults. */
 import * as THREE from '/lib/three.module.min.js';
 import { createInput } from '/lib/jadon/jadon-input.js';
 import { buildPerson } from '/lib/jadon/jadon-characters.js';
+/* JC-P3-06 feature modules (absolute versioned paths — no import maps,
+   no bare 'three'; CSP-safe like the three import above). */
+import * as AudioMod from '/game/audio.js?v=1';
+import * as ApartmentMod from '/game/apartment.js?v=1';
+import * as ShopMod from '/game/shop.js?v=1';
+import * as CustomizeMod from '/game/customize.js?v=1';
+import * as DadMod from '/game/dad.js?v=1';
+import * as GraphicsMod from '/game/graphics.js?v=1';
+import * as PhoneMod from '/game/phone.js?v=1';
+import * as WebsMod from '/game/webs.js?v=1';
+import * as ClimbMod from '/game/climb.js?v=1';
+import * as PuppyMod from '/game/puppy.js?v=1';
 
 /* ---------------- Jerica (rebranded protagonist spec) ---------------- */
 export var JERICA_SPEC = {
@@ -40,7 +60,7 @@ export var JERICA_SPEC = {
 };
 
 export var SAVE_KEY = 'jericas-city-save-v1';
-export var VERSION = 5; /* bump with every ?v= change on the game files */
+export var VERSION = 6; /* bump with every ?v= change on the game files */
 
 /* ---------------- media slots (JC-P3-04) ----------------
    ONE config the media agent fills in. Empty string = procedural
@@ -1489,22 +1509,67 @@ function setLoader(text) {
   if (l) l.textContent = text;
 }
 
+/* JC-P3-06 (V6): additive save fields. Old v4/v5 saves {x, z, foundCafe, t}
+   load fine — every new field gets its default here, and each module's
+   own ensure* helper re-validates its fields at init (never overwriting
+   a present value). The save key is UNCHANGED. */
+export function applySaveDefaults(s) {
+  if (!s || typeof s !== 'object') s = {};
+  if (typeof s.v !== 'number') s.v = 6;
+  if (typeof s.coins !== 'number' || isNaN(s.coins) || s.coins < 0) s.coins = 50;
+  if (typeof s.health !== 'number' || isNaN(s.health)) s.health = 100;
+  if (!Array.isArray(s.inventory)) s.inventory = [];
+  if (typeof s.paintballs !== 'number' || isNaN(s.paintballs) || s.paintballs < 0) s.paintballs = 10;
+  if (typeof s.audioMuted !== 'boolean') s.audioMuted = false;
+  if (typeof s.puppy !== 'boolean') s.puppy = false;
+  if (!s.apartment || typeof s.apartment !== 'object') {
+    /* same defaults as apartment.js DEFAULT_APARTMENT */
+    s.apartment = { wall: 'pink', floor: 'wood', items: [
+      { id: 'apt-default-plant', type: 'plant', x: 32.5, z: 17.5, ry: 0 },
+      { id: 'apt-default-lamp', type: 'lamp', x: 40.6, z: 16.2, ry: 0 },
+      { id: 'apt-default-poster', type: 'poster', x: 36, z: 15.55, ry: 0 }
+    ] };
+  }
+  if (!s.look || typeof s.look !== 'object') {
+    /* same defaults as customize.js DEFAULT_LOOK (JERICA_SPEC look) */
+    s.look = { top: 'top-pink-hoodie', bottom: 'bot-purple-skirt', shoes: 'shoe-white',
+      jacket: 'jacket-none', hairStyle: 'hair-ponytail', hairColor: 'hc-pink',
+      skin: 'skin-tan', hat: 'hat-none', glasses: 'glasses-none',
+      backpack: 'pack-none', jewelry: 'jewel-none' };
+  }
+  if (!s.graphics || typeof s.graphics !== 'object') s.graphics = { quality: 'medium', rain: false };
+  if (!s.course || typeof s.course !== 'object') {
+    s.course = { bestHeight: 0, bestTime: null, checkpoint: 0, completions: 0, summit: false };
+  }
+  if (typeof s.dadVisits !== 'number') s.dadVisits = 0;
+  if (typeof s.dadWaitLeft !== 'number') s.dadWaitLeft = 300;
+  if (typeof s.dadTalkedVisit !== 'number') s.dadTalkedVisit = -1;
+  return s;
+}
+
+function freshSave() {
+  return applySaveDefaults({ x: WORLD.spawn.x, z: WORLD.spawn.z, foundCafe: false, t: Date.now() });
+}
+
 function loadSave() {
   try {
     var raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return null;
     var s = JSON.parse(raw);
     if (typeof s.x !== 'number' || typeof s.z !== 'number') return null;
-    return s;
+    return applySaveDefaults(s);
   } catch (e) { return null; }
 }
 
 function saveGame() {
   if (!G) return;
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify({
-      x: G.player.x, z: G.player.z, foundCafe: G.foundCafe, t: Date.now()
-    }));
+    /* V6: persist the whole save object (position + all module fields),
+       not just {x, z, foundCafe, t}. G.save is the live save object the
+       ctx shares with the modules, so their writes land here. */
+    var s = G.save || {};
+    s.x = G.player.x; s.z = G.player.z; s.foundCafe = G.foundCafe; s.t = Date.now();
+    localStorage.setItem(SAVE_KEY, JSON.stringify(s));
   } catch (e) { /* private mode — play on without saving */ }
 }
 
@@ -1593,7 +1658,7 @@ export function boot() {
   scene.add(jerica);
 
   /* player state */
-  var save = loadSave();
+  var save = loadSave() || freshSave();
   var player = {
     x: save ? save.x : WORLD.spawn.x,
     z: save ? save.z : WORLD.spawn.z,
@@ -1616,7 +1681,8 @@ export function boot() {
     player: player, cam: cam, input: input, colliders: built.colliders,
     solidMeshes: built.solidMeshes, foundCafe: !!(save && save.foundCafe),
     hudVisible: true, errors: 0, lastSave: 0, clock: new THREE.Clock(),
-    raycaster: new THREE.Raycaster(), tmpV: new THREE.Vector3()
+    raycaster: new THREE.Raycaster(), tmpV: new THREE.Vector3(),
+    save: save, moduleUpdates: [], p3: null
   };
 
   /* HUD wiring */
@@ -1627,6 +1693,18 @@ export function boot() {
     try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignore */ }
     player.x = WORLD.spawn.x; player.z = WORLD.spawn.z; player.y = 0; player.vy = 0;
     G.foundCafe = false;
+    /* V6: reset the whole save in place (same object the ctx shares, so
+       modules see the reset) and re-apply Jerica's classic look. */
+    try {
+      var s = G.save || {};
+      Object.keys(s).forEach(function (k) {
+        if (k !== 'x' && k !== 'z' && k !== 'foundCafe' && k !== 't') delete s[k];
+      });
+      applySaveDefaults(s);
+      s.x = WORLD.spawn.x; s.z = WORLD.spawn.z; s.foundCafe = false; s.t = Date.now();
+      if (G.p3 && G.p3.ctx && G.p3.ctx.modules.customize) G.p3.ctx.modules.customize.applyLook(G.p3.ctx);
+      if (G.p3) G.p3.refreshColliders();
+    } catch (e) { /* reset is best-effort; the game still restarts */ }
     setObjective('Find the Crystal Café — pink building, south-east of the plaza.', false);
     el('helpPanel').hidden = true;
     toast('Fresh start — back at the plaza.');
@@ -1636,6 +1714,9 @@ export function boot() {
   } else {
     setObjective('Find the Crystal Café — pink building, south-east of the plaza.', false);
   }
+  /* JC-P3-06: wire the feature modules (guarded — one failing module
+     never kills boot; see initP306Modules below). */
+  initP306Modules();
   setLoader('Ready!');
   el('loader').classList.add('done');
   el('app').hidden = false;
@@ -1650,6 +1731,119 @@ export function boot() {
 
   renderer.setAnimationLoop(tick);
   return G;
+}
+
+/* ---------------- JC-P3-06: feature-module hook ----------------
+   Wires the 10 feature modules into the live game. Order: audio,
+   graphics, apartment, shop, customize, dad, webs, climb, puppy, phone
+   (phone last so it can host shop/customize). Every init is guarded;
+   a module that throws or returns false simply stays off and the game
+   plays on. Modules self-register their per-frame update via
+   ctx.registerUpdate — except DAD, which the hook registers explicitly
+   so its update runs once per frame AFTER input.poll() (it consumes
+   input edges). The registered updates run at the end of step(), after
+   poseAvatar (the phone's arm pose must win the frame) and before
+   render. */
+var P3_MODULES = null;
+
+function safeP3(name, fn) {
+  try { return fn(); } catch (err) {
+    try { console.warn('[p3-06] ' + name + ' failed:', err && err.message ? err.message : err); } catch (e2) { /* ignore */ }
+    return null;
+  }
+}
+
+function initP306Modules() {
+  if (!G || P3_MODULES) return P3_MODULES;
+  var baseColliders = G.colliders.slice(); /* P3-05 colliders — never mutated */
+  var moduleUpdates = G.moduleUpdates;
+  var save = G.save || {};
+  /* Apartment decor moves solid items: rebuild G.colliders from the
+     base set + fresh apartment colliders after every decorate change.
+     The apartment module calls ctx.refreshColliders() on each change. */
+  function refreshColliders() {
+    try {
+      var apt = [];
+      if (ApartmentMod && typeof ApartmentMod.getColliders === 'function') apt = ApartmentMod.getColliders() || [];
+      G.colliders = baseColliders.concat(apt);
+    } catch (e) { /* keep the colliders we have */ }
+  }
+  var ctx = {
+    THREE: THREE, G: G, WORLD: WORLD,
+    save: save,
+    persist: function () { saveGame(); },
+    toast: toast, setObjective: setObjective,
+    registerUpdate: function (fn) { if (typeof fn === 'function') moduleUpdates.push(fn); },
+    audio: null, setQuality: null, getQuality: null, openCustomize: null,
+    refreshColliders: refreshColliders,
+    modules: {},
+    webs: null, dad: null, climb: null, puppy: null, graphics: null
+  };
+  G.p3 = { ctx: ctx, refreshColliders: refreshColliders };
+
+  /* 1. audio — first, so every later module can play sounds. init sets
+     ctx.audio itself (SFX + 3000 Studios radio shuffle). */
+  safeP3('audio', function () { return AudioMod.init(ctx); });
+  /* 2. graphics — shadow-camera fix, reflections, quality toggle. */
+  var gfx = safeP3('graphics', function () { return GraphicsMod.init(ctx); });
+  if (gfx) {
+    ctx.graphics = gfx;
+    ctx.setQuality = function (level) { try { return gfx.setQuality(level); } catch (e) { return false; } };
+    ctx.getQuality = function () { try { return gfx.getQuality(); } catch (e) { return 'medium'; } };
+  }
+  /* 3. apartment — enterable interior east of the cafe (door on the
+     west face). Merge its colliders into the game set. */
+  safeP3('apartment', function () { return ApartmentMod.init(ctx); });
+  ctx.modules.apartment = { getLocation: function () { return { x: 36, z: 20, name: "Jerica's Apartment" }; } };
+  refreshColliders();
+  /* 4. shop + 5. customize (phone hosts both; shop's Clothes tab calls
+     ctx.openCustomize, which is set here). */
+  safeP3('shop', function () { return ShopMod.init(ctx); });
+  ctx.modules.shop = ShopMod;
+  safeP3('customize', function () { return CustomizeMod.init(ctx); });
+  ctx.modules.customize = CustomizeMod;
+  ctx.openCustomize = function (arg) { try { return CustomizeMod.openCustomize(arg); } catch (e) { return false; } };
+  /* 6. dad — truck visits every 5 min of play, paintballs, talk rewards.
+     DAD does NOT self-register: the hook registers api.update so it runs
+     once per frame after input.poll(). */
+  var dad = safeP3('dad', function () { return DadMod.init(ctx); });
+  if (dad) {
+    ctx.dad = dad;
+    ctx.modules.dad = dad;
+    /* Live map marker for the phone: DAD's figure position, only while
+       he is actually out of the truck (visible). */
+    try {
+      dad.getPosition = function () {
+        try {
+          var g = G.scene && G.scene.getObjectByName ? G.scene.getObjectByName('dad') : null;
+          if (!g || !g.visible) return null;
+          return { x: g.position.x, z: g.position.z };
+        } catch (e) { return null; }
+      };
+    } catch (e) { /* the map marker is a bonus */ }
+    if (typeof dad.update === 'function') {
+      ctx.registerUpdate(function (dt, t) { dad.update(dt, t); });
+    }
+  }
+  /* 7. webs + 8. climb (climb after webs is fine: webs re-resolves
+     course anchors on every shot; climb draws the course orbs). */
+  var webs = safeP3('webs', function () { return WebsMod.init(ctx); });
+  if (webs) { ctx.webs = webs; ctx.modules.webs = webs; }
+  var climb = safeP3('climb', function () { return ClimbMod.init(ctx); });
+  if (climb) { ctx.climb = climb; ctx.modules.climb = climb; }
+  /* 9. puppy — waits at the climb summit; follows once won. */
+  var puppy = safeP3('puppy', function () { return PuppyMod.init(ctx); });
+  if (puppy) { ctx.puppy = puppy; ctx.modules.puppy = puppy; }
+  /* 10. phone — last, so it can host shop/customize and read
+     quality/music state. */
+  safeP3('phone', function () { return PhoneMod.init(ctx); });
+  ctx.modules.phone = PhoneMod;
+  /* Late meshes (apartment, climb course, DAD's truck) cast shadows too. */
+  if (gfx && typeof gfx.refreshShadows === 'function') {
+    safeP3('graphics-refresh', function () { gfx.refreshShadows(G.scene); return true; });
+  }
+  P3_MODULES = { ctx: ctx, refreshColliders: refreshColliders };
+  return P3_MODULES;
 }
 
 var _target = { x: 0, y: 0, z: 0 };
@@ -1777,6 +1971,21 @@ function step() {
      when their mp4 never loads; withVideo disables an anim when the
      real video swaps in. */
   for (var si = 0; si < screenAnims.length; si++) screenAnims[si].update(t);
+
+  /* JC-P3-06: run registered module updates (audio footsteps, graphics
+     late-mesh sweep, apartment door, DAD, webs, climb, puppy, phone
+     pose). After poseAvatar — the phone's arm pose must win the frame —
+     and after input.poll() — DAD consumes fresh input edges. One bad
+     module update never kills the frame (logged once per slot). */
+  var _mu = G.moduleUpdates;
+  if (_mu) {
+    for (var _mi = 0; _mi < _mu.length; _mi++) {
+      try { _mu[_mi](dt, t); } catch (err) {
+        if (!_mu._logged) _mu._logged = {};
+        if (!_mu._logged[_mi]) { _mu._logged[_mi] = true; console.error('[jerica-game] module update failed:', err); }
+      }
+    }
+  }
 
   G.renderer.render(G.scene, G.camera);
 }

@@ -28,16 +28,16 @@
 <section class="hero" id="start">
 <p class="eyebrow">Play · District 1 · First playable slice</p>
 <h1>Play the City</h1>
-<p>Walk <strong>Diamond Downtown</strong> as Jerica. Explore the plaza, the streets and the skyline — and find the <strong>Crystal Café</strong>, the one building you can actually walk inside.</p>
+<p>Walk <strong>Diamond Downtown</strong> as Jerica. Explore the plaza, the streets and the skyline — and find the <strong>Crystal Café</strong>, plus her own <strong>Apartment</strong> you can walk inside and decorate.</p>
 <div class="btn-row">
 <button id="playBtn" class="btn btn--play" type="button"><span aria-hidden="true">▶</span> Play Diamond Downtown</button>
 <a class="btn secondary" href="/game-opener.html">Watch the city intro</a>
 </div>
 <div class="controls-grid">
-<div><h2>Keyboard + mouse</h2><p><kbd>WASD</kbd> move · <kbd>Mouse</kbd> look — click the scene once to capture the mouse, then just move the mouse to look (dragging without clicking first does nothing) · <kbd>Space</kbd> jump · <kbd>Shift</kbd> sprint (or double-tap <kbd>W</kbd>) · <kbd>U</kbd> hide / show HUD · <kbd>Esc</kbd> help</p></div>
-<div><h2>Touch</h2><p>Left stick to move · drag the right side to look · <kbd>JUMP</kbd> to jump · <kbd>RUN</kbd> to sprint · the eye button hides the HUD</p></div>
+<div><h2>Keyboard + mouse</h2><p><kbd>WASD</kbd> move · <kbd>Mouse</kbd> look — click the scene once to capture the mouse, then just move the mouse to look (dragging without clicking first does nothing) · <kbd>Space</kbd> jump · <kbd>Shift</kbd> sprint (or double-tap <kbd>W</kbd>) · <kbd>Tab</kbd> phone (map, shop, dress up, music) · <kbd>F</kbd> shoot a web / swing · <kbd>U</kbd> hide / show HUD · <kbd>Esc</kbd> help</p></div>
+<div><h2>Touch</h2><p>Left stick to move · drag the right side to look · <kbd>JUMP</kbd> to jump · <kbd>RUN</kbd> to sprint · the eye button hides the HUD · 📱 opens your phone · 🕸 shoots a web</p></div>
 </div>
-<p class="note"><strong>Honest slice:</strong> District 1 only — districts 2–12, shops, missions, vehicles and multiplayer are not built yet. Every building except the Crystal Café is exterior-only. There is <strong>no music yet</strong> — the jazz track arrives with the radio fix. Your spot in the city saves on this device.</p>
+<p class="note"><strong>Honest slice:</strong> District 1 only — districts 2–12, missions, vehicles and multiplayer are not built yet. Every building except the Crystal Café and Jerica&rsquo;s Apartment is exterior-only. The 3000 Studios radio now plays while you explore. Your spot in the city saves on this device.</p>
 </section>
 
 <!-- ============ the game (hidden until PLAY) ============ -->
@@ -73,10 +73,12 @@
         <h2 id="helpTitle">How to play</h2>
         <p><strong>Goal:</strong> find the Crystal Café — the pink building with the glowing sign, south-east of the plaza. Walk through its doorway to go inside.</p>
         <h3>Keyboard + mouse</h3>
-        <p><kbd>WASD</kbd> move · <kbd>Mouse</kbd> look — click the scene once to capture the mouse, then just move the mouse to look (dragging without clicking first does nothing; press <kbd>Esc</kbd> to release the mouse) · <kbd>Space</kbd> jump · <kbd>Shift</kbd> sprint, or double-tap <kbd>W</kbd> and hold · <kbd>U</kbd> hide / show HUD · <kbd>Esc</kbd> this panel</p>
+        <p><kbd>WASD</kbd> move · <kbd>Mouse</kbd> look — click the scene once to capture the mouse, then just move the mouse to look (dragging without clicking first does nothing; press <kbd>Esc</kbd> to release the mouse) · <kbd>Space</kbd> jump · <kbd>Shift</kbd> sprint, or double-tap <kbd>W</kbd> and hold · <kbd>Tab</kbd> open your phone (map, items, shop, dress up, settings, music) · <kbd>F</kbd> shoot a blue web — hit something high to swing · <kbd>E</kbd> talk to DAD when he visits · <kbd>U</kbd> hide / show HUD · <kbd>Esc</kbd> this panel</p>
         <h3>Touch</h3>
-        <p>Left stick to move · drag the right side to look · <kbd>JUMP</kbd> jump · <kbd>RUN</kbd> sprint · the eye button (top right of the screen) hides the HUD — tap it again to bring it back.</p>
-        <p class="panel__note">What is here: Diamond Downtown, the plaza, Jerica Tower (look, don't climb — exterior only), and the Crystal Café interior. What is not here yet: districts 2–12, shops, missions, the Turbo Jeep, multiplayer, music.</p>
+        <p>Left stick to move · drag the right side to look · <kbd>JUMP</kbd> jump · <kbd>RUN</kbd> sprint · the eye button (top right of the screen) hides the HUD — tap it again to bring it back · 📱 opens your phone · 🕸 shoots a web · tap <kbd>FIRE</kbd> to shoot a paintball.</p>
+        <h3>New in this version</h3>
+        <p>🏠 Jerica&rsquo;s Apartment (east of the café — walk in the west door, tap 🏠 Decorate to move furniture and repaint) · 🛍️ Shop + 👗 Dress Up (game coins only — never real money) · 🚚 DAD drives in every 5 minutes with paintballs; talk to him for coins · 🕸 Blue webs + the Sky Climb course (cyan beacon, north-east) — reach the top for a puppy · 🐶 The puppy follows you everywhere and says &ldquo;pet me pet me&rdquo; — the only way to lose it is to shoot it, then climb again to win it back.</p>
+        <p class="panel__note">What is here: Diamond Downtown, the plaza, Jerica Tower (look, don't climb — exterior only), the Crystal Café interior, Jerica&rsquo;s Apartment, the Sky Climb course, and the 3000 Studios radio. What is not here yet: districts 2–12, missions, the Turbo Jeep, multiplayer.</p>
         <div class="panel__row">
           <button id="startOver" class="hbtn" type="button">Start over (clear save)</button>
           <button id="helpClose" class="btn btn--play" type="button">Keep playing</button>
@@ -97,7 +99,7 @@
 <a href="/city/">City Hub</a>
 </nav></div></footer>
 <script src="/assets/jerica/site.js" defer></script>
-<!-- ?v=4 cache-bust (JC-P3-04): visual polish + play-test #3 fixes. -->
-<script type="module" src="/game/game-page.js?v=5"></script>
+<!-- ?v=6 cache-bust (JC-P3-06, rebased onto P3-05): apartment, shop + customization, DAD, phone, webs + climb, puppy, SFX + radio. -->
+<script type="module" src="/game/game-page.js?v=6"></script>
 </body>
 </html>

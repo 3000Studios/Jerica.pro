@@ -1,0 +1,891 @@
+/* ============================================================================
+   phone.js — JERICA'S CITY V12 (JC-P3-06) — PHONE MENU
+   ----------------------------------------------------------------------------
+   Jerica's menu lives on a cellphone popup. Tab (or the 📱 HUD button) plays
+   a short pull-out animation (right arm raises, phone mesh appears in her
+   hand) and opens the phone screen: Map, Inventory, Shop, Customize,
+   Settings, Music. The world keeps running while the phone is open; the
+   phone is modal for input only.
+
+   OPEN KEY: Tab. (M was left free; Escape already opens the base help
+   panel, so Tab was picked to avoid fighting it. See NOTES.md.)
+
+   Contract: ~/workspace/jerica-city/ledger/round3/p3-06/CONTRACT.md
+   Base game (read-only): polish/push/game/jerica-game.js (V4).
+   - Never throws from init(); Node-safe (every document/window/THREE
+     access is guarded); `node --check` must pass.
+   - Does NOT edit base files, boot, entry flow, café doorway/colliders,
+     the save system, or the HUD toggle (U) / help panel.
+   - Shop + Customize are HOSTED, not built, here: the phone calls
+     ctx.modules.shop.openShop(containerEl) /
+     ctx.modules.customize.openCustomize(containerEl) with a container div
+     inside the phone screen. Both calls are null-checked; a missing module
+     shows "coming soon", never throws.
+   - KNOWN DEVIATION (2026-12-07): the shop worker as delivered exports
+     openShop(category) — a category string, NOT openShop(containerEl) —
+     and renders its own floating panel. The phone still passes the
+     container (harmless: a non-'furniture'/'decor' argument falls back to
+     the 'all' grid), then checks whether the container got children; if
+     it stayed empty it shows a note that the shop opened in its own panel
+     and offers an "Open Shop" button. When shop.js grows a container
+     mode, the phone hosts it inline with zero changes here.
+   - Music: NEVER invents a track title. The Music tab only shows names
+     the audio module reports (ctx.audio.music.currentTrack /
+     getCurrentTrack()); otherwise it says the track is unknown.
+   - Coins are IN-GAME ONLY. No real money, no links out of the shop.
+   ========================================================================== */
+
+export var PHONE_KEY = 'Tab';           /* the open/close key (e.code) */
+export var PHONE_VERSION = 1;
+
+var _ctx = null;
+var _open = false;        /* phone screen visible */
+var _tab = 'map';         /* active tab */
+var _openAmt = 0;         /* 0 = phone away, 1 = phone fully out (animation) */
+var _animating = false;
+var _phoneMesh = null;    /* THREE.Group: phone prop in Jerica's hand */
+var _screenMesh = null;   /* glowing screen face of the prop */
+var _root = null;         /* #jerica-phone overlay */
+var _content = null;      /* tab content area */
+var _tabBtns = {};        /* tab id -> button element */
+var _hudBtn = null;       /* 📱 HUD button */
+var _mapTimer = null;     /* redraw timer while the Map tab is open */
+var _shopHosted = false;  /* true once openShop was called for this visit */
+var _customHosted = false;
+var _quality = 'medium';  /* last quality level the user picked here */
+var _sfxMuted = false;
+var _styleDone = false;
+
+/* ------------------------------------------------------------------ */
+/* small safe helpers                                                  */
+/* ------------------------------------------------------------------ */
+
+function hasDom() {
+  return (typeof document !== 'undefined') && !!document && !!document.createElement;
+}
+
+function el(id) {
+  try { return hasDom() ? document.getElementById(id) : null; } catch (e) { return null; }
+}
+
+function playSfx(name) {
+  try {
+    if (_ctx && _ctx.audio && typeof _ctx.audio.play === 'function') _ctx.audio.play(name);
+  } catch (e) { /* audio is optional — never break the phone for a blip */ }
+}
+
+function toast(msg) {
+  try { if (_ctx && typeof _ctx.toast === 'function') _ctx.toast(msg); } catch (e) { /* ignore */ }
+}
+
+function save() {
+  try {
+    if (!_ctx || !_ctx.save) return { coins: 50, health: 100, inventory: [], paintballs: 0 };
+    var s = _ctx.save;
+    if (typeof s.coins !== 'number') s.coins = 50;
+    if (typeof s.health !== 'number') s.health = 100;
+    if (!Array.isArray(s.inventory)) s.inventory = [];
+    if (typeof s.paintballs !== 'number') s.paintballs = 0;
+    return s;
+  } catch (e) { return { coins: 50, health: 100, inventory: [], paintballs: 0 }; }
+}
+
+function modules() {
+  try { return (_ctx && _ctx.modules) || {}; } catch (e) { return {}; }
+}
+
+/* ------------------------------------------------------------------ */
+/* phone prop (3D) — attaches to Jerica's right-hand pivot             */
+/* ------------------------------------------------------------------ */
+
+function buildPhoneProp() {
+  try {
+    var THREE = (_ctx && _ctx.THREE) || null;
+    var G = (_ctx && _ctx.G) || null;
+    if (!THREE || !G || !G.jerica) return;
+    if (_phoneMesh) return;
+    var group = new THREE.Group();
+    group.name = 'jerica-phone-prop';
+    /* handset: dark slab, roughly phone-sized next to a kid avatar */
+    var body = new THREE.Mesh(
+      new THREE.BoxGeometry(0.09, 0.16, 0.02),
+      new THREE.MeshStandardMaterial({ color: 0x1a1a22, roughness: 0.4, metalness: 0.6 })
+    );
+    body.name = 'phone-body';
+    group.add(body);
+    /* glowing screen face */
+    _screenMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.075, 0.14),
+      new THREE.MeshBasicMaterial({ color: 0x66e0ff })
+    );
+    _screenMesh.position.z = 0.011;
+    _screenMesh.name = 'phone-screen';
+    group.add(_screenMesh);
+    /* tiny camera dot, because of course her phone has one */
+    var cam = new THREE.Mesh(
+      new THREE.CircleGeometry(0.008, 12),
+      new THREE.MeshBasicMaterial({ color: 0x222233 })
+    );
+    cam.position.set(0, 0.065, 0.011);
+    group.add(cam);
+    group.visible = false;
+    group.scale.setScalar(0.01);
+    /* hand pivot if the rig has one, else the avatar root (falls back to
+       a spot in front of her chest — still reads as "holding a phone"). */
+    var hand = (G.pivots && G.pivots.handR) || null;
+    if (hand) {
+      hand.add(group);
+      group.position.set(0, 0.02, 0.03);
+      group.rotation.set(-0.5, 0, 0.15);
+    } else {
+      G.jerica.add(group);
+      group.position.set(0.32, 1.15, 0.35);
+      group.rotation.set(-0.4, 0, 0);
+    }
+    _phoneMesh = group;
+  } catch (e) {
+    try { console.warn('[phone] prop build failed (phone still works):', e); } catch (e2) { /* ignore */ }
+    _phoneMesh = null;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* DOM: styles + overlay                                               */
+/* ------------------------------------------------------------------ */
+
+var PHONE_CSS = [
+  '#jerica-phone{position:fixed;z-index:60;right:18px;top:50%;transform:translateY(-50%) translateX(12px);',
+  'width:min(380px,94vw);max-height:88vh;display:flex;flex-direction:column;border-radius:26px;',
+  'background:linear-gradient(160deg,#141428,#0b0b18);border:2px solid #ff7fd4;',
+  'box-shadow:0 0 0 6px #101018,0 0 34px rgba(255,127,212,.55),0 18px 50px rgba(0,0,0,.6);',
+  'color:#f4f8ff;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;opacity:0;pointer-events:none;',
+  'transition:opacity .18s ease,transform .18s ease;overflow:hidden}',
+  '#jerica-phone.open{opacity:1;pointer-events:auto;transform:translateY(-50%) translateX(0)}',
+  '#jerica-phone .ph-head{display:flex;align-items:center;gap:10px;padding:12px 14px 8px}',
+  '#jerica-phone .ph-head h2{margin:0;font-size:18px;letter-spacing:.5px;flex:1}',
+  '#jerica-phone .ph-head h2 span{color:#ff7fd4}',
+  '#jerica-phone .ph-close{min-width:44px;min-height:44px;border-radius:12px;border:1px solid #ff7fd4;',
+  'background:#241a2e;color:#fff;font-size:20px;cursor:pointer}',
+  '#jerica-phone .ph-tabs{display:flex;flex-wrap:wrap;gap:6px;padding:4px 12px 10px}',
+  '#jerica-phone .ph-tab{flex:1 1 30%;min-height:44px;border-radius:12px;border:1px solid #3a3a5e;',
+  'background:#1c1c34;color:#dfe6ff;font-size:14px;font-weight:600;cursor:pointer;padding:8px 4px}',
+  '#jerica-phone .ph-tab.active{background:#ff7fd4;border-color:#ff7fd4;color:#140410}',
+  '#jerica-phone .ph-body{padding:2px 14px 16px;overflow-y:auto;font-size:15px;line-height:1.45}',
+  '#jerica-phone .ph-body h3{margin:6px 0 8px;font-size:16px;color:#8ef1ff}',
+  '#jerica-phone .ph-row{display:flex;justify-content:space-between;gap:10px;padding:9px 2px;border-bottom:1px solid #26264a}',
+  '#jerica-phone .ph-row b{color:#ffd21f}',
+  '#jerica-phone .ph-btn{display:block;width:100%;min-height:48px;margin:8px 0;border-radius:12px;',
+  'border:1px solid #8ef1ff;background:#12303c;color:#dffaff;font-size:15px;font-weight:700;cursor:pointer}',
+  '#jerica-phone .ph-btn.pink{border-color:#ff7fd4;background:#3a1630;color:#ffd7ef}',
+  '#jerica-phone .ph-btn:disabled{opacity:.45;cursor:default}',
+  '#jerica-phone .ph-note{color:#aab3d6;font-size:13px;margin:8px 0}',
+  '#jerica-phone .ph-host{min-height:120px}',
+  '#jerica-phone .ph-host:empty::after{content:"Loading…";color:#aab3d6}',
+  '#jerica-phone canvas{width:100%;height:auto;display:block;border-radius:12px;border:1px solid #3a3a5e;background:#0a0a1a}',
+  '#jerica-phone .ph-legend{font-size:13px;color:#aab3d6;margin-top:8px}',
+  '#jerica-phone .ph-legend b{color:#f4f8ff}',
+  '#jerica-phonebtn{margin-left:6px}',
+  '@media (max-width:640px){#jerica-phone{right:8px;left:8px;width:auto;top:auto;bottom:10px;transform:translateY(8px);max-height:72vh}',
+  '#jerica-phone.open{transform:translateY(0)}}'
+].join('\n');
+
+function injectStyle() {
+  if (!hasDom() || _styleDone) return;
+  try {
+    if (document.getElementById('jerica-phone-css')) { _styleDone = true; return; }
+    var st = document.createElement('style');
+    st.id = 'jerica-phone-css';
+    st.textContent = PHONE_CSS;
+    document.head.appendChild(st);
+    _styleDone = true;
+  } catch (e) { /* unstyled phone still works */ }
+}
+
+var TABS = [
+  { id: 'map', label: '🗺️ Map' },
+  { id: 'inventory', label: '🎒 Items' },
+  { id: 'shop', label: '🛍️ Shop' },
+  { id: 'customize', label: '👗 Dress Up' },
+  { id: 'settings', label: '⚙️ Settings' },
+  { id: 'music', label: '🎵 Music' }
+];
+
+function buildDom() {
+  if (!hasDom() || _root) return;
+  try {
+    injectStyle();
+    var root = document.createElement('section');
+    root.id = 'jerica-phone';
+    root.setAttribute('role', 'dialog');
+    root.setAttribute('aria-label', "Jerica's phone menu");
+    root.setAttribute('aria-hidden', 'true');
+    var head = document.createElement('div');
+    head.className = 'ph-head';
+    var title = document.createElement('h2');
+    title.innerHTML = '📱 <span>Jerica&rsquo;s</span> Phone';
+    var close = document.createElement('button');
+    close.className = 'ph-close';
+    close.type = 'button';
+    close.textContent = '✕';
+    close.setAttribute('aria-label', 'Close phone');
+    close.addEventListener('click', function () { closePhone(); });
+    head.appendChild(title);
+    head.appendChild(close);
+    root.appendChild(head);
+    var tabs = document.createElement('div');
+    tabs.className = 'ph-tabs';
+    tabs.setAttribute('role', 'tablist');
+    TABS.forEach(function (t) {
+      var b = document.createElement('button');
+      b.className = 'ph-tab';
+      b.type = 'button';
+      b.textContent = t.label;
+      b.setAttribute('role', 'tab');
+      b.setAttribute('data-tab', t.id);
+      b.addEventListener('click', function () { setTab(t.id); });
+      tabs.appendChild(b);
+      _tabBtns[t.id] = b;
+    });
+    root.appendChild(tabs);
+    _content = document.createElement('div');
+    _content.className = 'ph-body';
+    root.appendChild(_content);
+    document.body.appendChild(root);
+    _root = root;
+    /* taps inside the phone must never reach the stage (pointer lock /
+       click-to-move) — the overlay sits above the canvas, but stop the
+       events anyway so a tap on a tab can't also orbit the camera. */
+    ['click', 'pointerdown', 'touchstart'].forEach(function (ev) {
+      _root.addEventListener(ev, function (e) { e.stopPropagation(); }, true);
+    });
+    renderTab();
+  } catch (e) {
+    try { console.warn('[phone] DOM build failed:', e); } catch (e2) { /* ignore */ }
+    _root = null;
+  }
+}
+
+function addHudButton() {
+  if (!hasDom() || _hudBtn) return;
+  try {
+    var eye = el('hudBtn');
+    var b = document.createElement('button');
+    b.id = 'jerica-phonebtn';
+    b.className = 'hbtn hudbtn';
+    b.type = 'button';
+    b.textContent = '📱';
+    b.setAttribute('aria-label', 'Open Jerica\'s phone menu');
+    b.setAttribute('aria-pressed', 'false');
+    b.title = 'Phone menu (Tab)';
+    b.addEventListener('click', function (e) {
+      try { e.stopPropagation(); } catch (e2) { /* ignore */ }
+      togglePhone();
+    });
+    if (eye && eye.parentNode) eye.parentNode.insertBefore(b, eye.nextSibling);
+    else if (document.body) document.body.appendChild(b);
+    _hudBtn = b;
+  } catch (e) { /* HUD button is a bonus — Tab still works */ }
+}
+
+/* ------------------------------------------------------------------ */
+/* open / close / toggle — the pull-out animation is driven by update() */
+/* ------------------------------------------------------------------ */
+
+export function isOpen() { return _open; }
+
+export function openPhone() {
+  if (_open) return true;
+  try {
+    buildDom();
+    if (!_root) return false; /* no DOM (Node / headless) — nothing to open */
+    _open = true;
+    _animating = true;
+    _root.classList.add('open');
+    _root.setAttribute('aria-hidden', 'false');
+    if (_hudBtn) _hudBtn.setAttribute('aria-pressed', 'true');
+    playSfx('phone');
+    renderTab();
+    return true;
+  } catch (e) {
+    try { console.warn('[phone] open failed:', e); } catch (e2) { /* ignore */ }
+    return false;
+  }
+}
+
+export function closePhone() {
+  if (!_open && _openAmt <= 0) return true;
+  try {
+    _open = false;
+    _animating = true;
+    if (_root) {
+      _root.classList.remove('open');
+      _root.setAttribute('aria-hidden', 'true');
+    }
+    if (_hudBtn) _hudBtn.setAttribute('aria-pressed', 'false');
+    stopMapTimer();
+    unhostShop();
+    unhostCustomize();
+    playSfx('phone');
+    return true;
+  } catch (e) {
+    try { console.warn('[phone] close failed:', e); } catch (e2) { /* ignore */ }
+    return false;
+  }
+}
+
+export function togglePhone() {
+  return _open ? closePhone() : openPhone();
+}
+
+function setTab(id) {
+  if (!id || !_content) return;
+  try {
+    if (_tab === 'shop') unhostShop();
+    if (_tab === 'customize') unhostCustomize();
+    _tab = id;
+    renderTab();
+    playSfx('phone');
+  } catch (e) { /* tab switch must never throw */ }
+}
+
+/* ------------------------------------------------------------------ */
+/* per-frame animation — runs AFTER poseAvatar via ctx.registerUpdate  */
+/* (the hook calls registered updates from step(); if a future hook    */
+/* runs them before poseAvatar, the arm pose is overwritten that frame */
+/* and re-applied the next — the phone prop itself is unaffected.)     */
+/* ------------------------------------------------------------------ */
+
+export function update(dt, t) {
+  try {
+    /* While the phone is open, keep the base help panel down: Escape is
+       the base "menu" edge, so one Escape press would otherwise close
+       the phone AND pop help on top of it. This only hides it while the
+       phone is open — Help still works normally when the phone is shut. */
+    if (_open) {
+      var hp = el('helpPanel');
+      if (hp && !hp.hidden) hp.hidden = true;
+    }
+    var target = _open ? 1 : 0;
+    if (_openAmt === target && !_animating) return;
+    var step = (typeof dt === 'number' && dt > 0 ? dt : 0.016) / 0.22; /* ~0.22s pull-out */
+    if (_openAmt < target) _openAmt = Math.min(1, _openAmt + step);
+    else _openAmt = Math.max(0, _openAmt - step);
+    if (_openAmt === target) _animating = false;
+    applyPhonePose();
+  } catch (e) { /* a pose glitch must never kill the frame loop */ }
+}
+
+/* Ease the pull-out: arm rises, phone fades/scales in, head tips down
+   to look at the screen. Only touches pivots while the phone is out or
+   mid-animation — once _openAmt hits 0, poseAvatar owns the rig again. */
+function applyPhonePose() {
+  try {
+    var G = (_ctx && _ctx.G) || null;
+    if (!G || !G.pivots) return;
+    var a = _openAmt;
+    /* smoothstep the 0..1 amount so the raise doesn't snap */
+    var s = a * a * (3 - 2 * a);
+    if (_phoneMesh) {
+      _phoneMesh.visible = a > 0.02;
+      var sc = 0.01 + 0.99 * s;
+      _phoneMesh.scale.setScalar(sc);
+      if (_screenMesh && _screenMesh.material) {
+        _screenMesh.material.color.setHex(s > 0.5 ? 0x66e0ff : 0x1a3a4a);
+      }
+    }
+    if (a <= 0) return;
+    var piv = G.pivots;
+    /* right arm up, phone held in front of the chest/face */
+    if (piv.shoulderR) piv.shoulderR.rotation.x = -1.9 * s;
+    if (piv.elbowR) piv.elbowR.rotation.x = -0.55 * s;
+    /* left arm stays relaxed, slight counter-balance */
+    if (piv.shoulderL) piv.shoulderL.rotation.x = -0.15 * s;
+    /* head tips down to read the screen; spine stays upright */
+    if (piv.head) piv.head.rotation.x = 0.28 * s;
+  } catch (e) { /* ignore — pose is cosmetic */ }
+}
+
+/* ------------------------------------------------------------------ */
+/* Map tab — canvas-drawn District 1, markers from WORLD + hooks       */
+/* ------------------------------------------------------------------ */
+
+function markerPositions() {
+  var W = (_ctx && _ctx.WORLD) || { half: 100, cafe: { minX: 12, maxX: 28, minZ: 14, maxZ: 26, doorX: 20, doorZ: 14 }, spawn: { x: 0, z: 24 } };
+  var m = modules();
+  var marks = [];
+  var plaza = (W.spawn && typeof W.spawn.x === 'number') ? { x: W.spawn.x, z: W.spawn.z } : { x: 0, z: 24 };
+  marks.push({ id: 'plaza', label: 'Plaza (you start here)', x: plaza.x, z: plaza.z, color: '#8ef1ff' });
+  var c = W.cafe || {};
+  marks.push({ id: 'cafe', label: 'Crystal Café', x: (c.minX + c.maxX) / 2 || 20, z: (c.minZ + c.maxZ) / 2 || 20, color: '#ff7fd4' });
+  if (W.buildings && W.buildings[0]) marks.push({ id: 'tower', label: 'Jerica Tower', x: W.buildings[0].x, z: W.buildings[0].z, color: '#b78cff' });
+  /* Apartment + climb course: real positions come from their modules
+     (ctx.modules.apartment / ctx.modules.climb) once they land. Until
+     then the legend says so instead of inventing a spot on the map. */
+  try {
+    if (m.apartment && typeof m.apartment.getLocation === 'function') {
+      var ap = m.apartment.getLocation();
+      if (ap && typeof ap.x === 'number') marks.push({ id: 'apartment', label: "Jerica's Apartment", x: ap.x, z: ap.z, color: '#ffd21f' });
+    }
+  } catch (e) { /* hook is optional */ }
+  try {
+    if (m.climb && typeof m.climb.getCourseLocation === 'function') {
+      var cl = m.climb.getCourseLocation();
+      if (cl && typeof cl.x === 'number') marks.push({ id: 'climb', label: 'Sky Climb Course', x: cl.x, z: cl.z, color: '#7dff9e' });
+    } else if (m.webs && typeof m.webs.getCourseLocation === 'function') {
+      var cl2 = m.webs.getCourseLocation();
+      if (cl2 && typeof cl2.x === 'number') marks.push({ id: 'climb', label: 'Sky Climb Course', x: cl2.x, z: cl2.z, color: '#7dff9e' });
+    }
+  } catch (e) { /* hook is optional */ }
+  /* DAD has no fixed spot — he drives in every 5 minutes. Only plot him
+     if a dad module reports a live position. */
+  try {
+    if (m.dad && typeof m.dad.getPosition === 'function') {
+      var dp = m.dad.getPosition();
+      if (dp && typeof dp.x === 'number') marks.push({ id: 'dad', label: 'DAD 🚚', x: dp.x, z: dp.z, color: '#ff9f43' });
+    }
+  } catch (e) { /* hook is optional */ }
+  return { marks: marks, half: W.half || 100 };
+}
+
+function drawMap(canvas) {
+  try {
+    var ctx2d = canvas.getContext('2d');
+    if (!ctx2d) return;
+    var W = 340, H = 340;
+    canvas.width = W; canvas.height = H;
+    var data = markerPositions();
+    var half = data.half || 100;
+    var px = function (x) { return ((x + half) / (half * 2)) * (W - 24) + 12; };
+    var pz = function (z) { return ((z + half) / (half * 2)) * (H - 24) + 12; };
+    ctx2d.fillStyle = '#0a0a1a';
+    ctx2d.fillRect(0, 0, W, H);
+    /* street grid */
+    ctx2d.strokeStyle = '#23234a';
+    ctx2d.lineWidth = 1;
+    for (var g = -80; g <= 80; g += 40) {
+      ctx2d.beginPath(); ctx2d.moveTo(px(g), 0); ctx2d.lineTo(px(g), H); ctx2d.stroke();
+      ctx2d.beginPath(); ctx2d.moveTo(0, pz(g)); ctx2d.lineTo(W, pz(g)); ctx2d.stroke();
+    }
+    /* plaza square around spawn */
+    ctx2d.fillStyle = '#1c1c3c';
+    ctx2d.fillRect(px(-14), pz(10), px(14) - px(-14), pz(38) - pz(10));
+    ctx2d.strokeStyle = '#8ef1ff';
+    ctx2d.strokeRect(px(-14), pz(10), px(14) - px(-14), pz(38) - pz(10));
+    /* café footprint */
+    var c = (_ctx && _ctx.WORLD && _ctx.WORLD.cafe) || { minX: 12, maxX: 28, minZ: 14, maxZ: 26 };
+    ctx2d.fillStyle = '#ff7fd4';
+    ctx2d.fillRect(px(c.minX), pz(c.minZ), px(c.maxX) - px(c.minX), pz(c.maxZ) - pz(c.minZ));
+    /* markers */
+    data.marks.forEach(function (mk) {
+      ctx2d.fillStyle = mk.color;
+      ctx2d.beginPath();
+      ctx2d.arc(px(mk.x), pz(mk.z), mk.id === 'cafe' ? 7 : 5, 0, Math.PI * 2);
+      ctx2d.fill();
+      ctx2d.strokeStyle = '#0a0a1a';
+      ctx2d.lineWidth = 2;
+      ctx2d.stroke();
+      ctx2d.fillStyle = '#f4f8ff';
+      ctx2d.font = '11px system-ui, sans-serif';
+      ctx2d.fillText(mk.label, px(mk.x) + 9, pz(mk.z) + 4);
+    });
+    /* Jerica — live player dot */
+    var G = (_ctx && _ctx.G) || null;
+    if (G && G.player) {
+      ctx2d.fillStyle = '#ffffff';
+      ctx2d.beginPath();
+      ctx2d.arc(px(G.player.x), pz(G.player.z), 5, 0, Math.PI * 2);
+      ctx2d.fill();
+      ctx2d.fillStyle = '#00f5ff';
+      ctx2d.beginPath();
+      ctx2d.arc(px(G.player.x), pz(G.player.z), 3, 0, Math.PI * 2);
+      ctx2d.fill();
+      ctx2d.fillStyle = '#f4f8ff';
+      ctx2d.font = 'bold 11px system-ui, sans-serif';
+      ctx2d.fillText('YOU', px(G.player.x) + 9, pz(G.player.z) - 6);
+    }
+    /* north arrow */
+    ctx2d.fillStyle = '#aab3d6';
+    ctx2d.font = '11px system-ui, sans-serif';
+    ctx2d.fillText('N ↑', W - 34, 18);
+  } catch (e) { /* a map draw failure must not break the phone */ }
+}
+
+function stopMapTimer() {
+  try {
+    if (_mapTimer) { clearInterval(_mapTimer); _mapTimer = null; }
+  } catch (e) { /* ignore */ }
+}
+
+/* ------------------------------------------------------------------ */
+/* hosting: shop + customize (contract interface, null-checked)        */
+/* ------------------------------------------------------------------ */
+
+function unhostShop() {
+  if (!_shopHosted) return;
+  _shopHosted = false;
+  try {
+    var m = modules();
+    if (m.shop && typeof m.shop.closeShop === 'function') m.shop.closeShop();
+  } catch (e) { /* ignore */ }
+}
+
+function unhostCustomize() {
+  if (!_customHosted) return;
+  _customHosted = false;
+  try {
+    var m = modules();
+    if (m.customize && typeof m.customize.closeCustomize === 'function') m.customize.closeCustomize();
+  } catch (e) { /* ignore */ }
+}
+
+function hostModule(hostEl, kind) {
+  /* kind: 'shop' | 'customize'. Returns true if the module rendered
+     inside the container, false if we fell back to a note/button. */
+  var m = modules();
+  var mod = m[kind] || null;
+  var fn = null;
+  if (mod) {
+    fn = (kind === 'shop') ? mod.openShop : mod.openCustomize;
+  } else if (kind === 'customize' && _ctx && typeof _ctx.openCustomize === 'function') {
+    fn = _ctx.openCustomize; /* shop.js fallback pattern */
+  }
+  if (typeof fn !== 'function') return false;
+  try {
+    fn.call(mod || _ctx, hostEl);
+  } catch (e) {
+    try { console.warn('[phone] ' + kind + ' open failed:', e); } catch (e2) { /* ignore */ }
+    return false;
+  }
+  /* Did the module actually render INTO our container? The contract
+     interface takes (containerEl); the shop worker as delivered takes a
+     category string and opens its own floating panel instead. */
+  try {
+    if (hostEl && hostEl.childElementCount > 0) return true;
+  } catch (e) { /* ignore */ }
+  return false;
+}
+
+/* ------------------------------------------------------------------ */
+/* tab renderers                                                       */
+/* ------------------------------------------------------------------ */
+
+function h3(text) {
+  var h = document.createElement('h3');
+  h.textContent = text;
+  return h;
+}
+
+function note(text) {
+  var p = document.createElement('p');
+  p.className = 'ph-note';
+  p.textContent = text;
+  return p;
+}
+
+function bigBtn(label, cls, onClick) {
+  var b = document.createElement('button');
+  b.className = 'ph-btn' + (cls ? ' ' + cls : '');
+  b.type = 'button';
+  b.textContent = label;
+  b.addEventListener('click', function (e) {
+    try { e.stopPropagation(); } catch (e2) { /* ignore */ }
+    onClick();
+  });
+  return b;
+}
+
+function renderMapTab() {
+  _content.appendChild(h3('District 1 — Diamond Downtown'));
+  var canvas = document.createElement('canvas');
+  canvas.setAttribute('aria-label', 'Map of District 1 with plaza, café, tower and your position');
+  _content.appendChild(canvas);
+  drawMap(canvas);
+  stopMapTimer();
+  try {
+    _mapTimer = setInterval(function () {
+      if (_open && _tab === 'map' && _content.contains(canvas)) drawMap(canvas);
+      else stopMapTimer();
+    }, 1000);
+  } catch (e) { /* live dot is a bonus */ }
+  var legend = document.createElement('div');
+  legend.className = 'ph-legend';
+  var data = markerPositions();
+  var hasApt = data.marks.some(function (mk) { return mk.id === 'apartment'; });
+  var hasClimb = data.marks.some(function (mk) { return mk.id === 'climb'; });
+  var hasDad = data.marks.some(function (mk) { return mk.id === 'dad'; });
+  var lines = ['<b>●</b> You &nbsp; <b style="color:#ff7fd4">●</b> Crystal Café &nbsp; <b style="color:#8ef1ff">●</b> Plaza &nbsp; <b style="color:#b78cff">●</b> Jerica Tower'];
+  if (hasApt) lines.push('<b style="color:#ffd21f">●</b> Apartment');
+  else lines.push('Apartment marker appears once apartment.js publishes its location.');
+  if (hasClimb) lines.push('<b style="color:#7dff9e">●</b> Sky Climb Course');
+  else lines.push('Sky Climb Course marker appears once climb.js publishes its location.');
+  if (hasDad) lines.push('<b style="color:#ff9f43">●</b> DAD — live position');
+  else lines.push('DAD has no fixed spot — he drives in every 5 minutes.');
+  legend.innerHTML = lines.join('<br>');
+  _content.appendChild(legend);
+}
+
+function renderInventoryTab() {
+  var s = save();
+  _content.appendChild(h3('🎒 Inventory'));
+  var rows = [
+    ['🪙 Coins', String(s.coins)],
+    ['❤️ Health', String(s.health) + ' / 100'],
+    ['🎨 Paintballs', String(s.paintballs)]
+  ];
+  rows.forEach(function (r) {
+    var row = document.createElement('div');
+    row.className = 'ph-row';
+    var k = document.createElement('span'); k.textContent = r[0];
+    var v = document.createElement('b'); v.textContent = r[1];
+    row.appendChild(k); row.appendChild(v);
+    _content.appendChild(row);
+  });
+  _content.appendChild(h3('Owned items'));
+  var items = s.inventory || [];
+  if (!items.length) {
+    _content.appendChild(note('Nothing yet — buy furniture and decor in the Shop with game coins.'));
+  } else {
+    var names = {};
+    try {
+      var m = modules();
+      if (m.shop && Array.isArray(m.shop.CATALOG)) {
+        m.shop.CATALOG.forEach(function (it) { names[it.id] = it.name; });
+      }
+    } catch (e) { /* names are a bonus */ }
+    items.forEach(function (id) {
+      var row = document.createElement('div');
+      row.className = 'ph-row';
+      var k = document.createElement('span'); k.textContent = names[id] || String(id);
+      row.appendChild(k);
+      _content.appendChild(row);
+    });
+  }
+  _content.appendChild(bigBtn('🛍️ Go to Shop', 'pink', function () { setTab('shop'); }));
+}
+
+function renderShopTab() {
+  _content.appendChild(h3('🛍️ Shop — game coins only'));
+  var host = document.createElement('div');
+  host.className = 'ph-host';
+  host.id = 'jerica-phone-shop-host';
+  _content.appendChild(host);
+  var m = modules();
+  if (!m.shop || typeof m.shop.openShop !== 'function') {
+    host.appendChild(note('Shop is coming soon — the shop module is not loaded yet.'));
+    return;
+  }
+  var hosted = hostModule(host, 'shop');
+  _shopHosted = true;
+  if (!hosted) {
+    /* Current shop.js opens its own floating panel (see header note).
+       Tell the player where it went instead of showing an empty box. */
+    host.appendChild(note('The shop opened in its own panel above the game — buy with game coins only, no real money. Tap ✕ on the phone to keep playing, or close the shop panel to come back here.'));
+    _content.appendChild(bigBtn('🛍️ Open Shop Panel', 'pink', function () {
+      try { m.shop.openShop('all'); } catch (e) { /* ignore */ }
+    }));
+  }
+}
+
+function renderCustomizeTab() {
+  _content.appendChild(h3('👗 Dress Up'));
+  var host = document.createElement('div');
+  host.className = 'ph-host';
+  host.id = 'jerica-phone-customize-host';
+  _content.appendChild(host);
+  var m = modules();
+  var hasMod = (m.customize && typeof m.customize.openCustomize === 'function') ||
+    (_ctx && typeof _ctx.openCustomize === 'function');
+  if (!hasMod) {
+    host.appendChild(note('Dress Up is coming soon — outfits, hair, skin tones and accessories arrive with customize.js. Your current look is saved and stays put.'));
+    return;
+  }
+  var hosted = hostModule(host, 'customize');
+  _customHosted = true;
+  if (!hosted) {
+    host.appendChild(note('Dress Up opened in its own panel — close it there to come back to the phone.'));
+  }
+}
+
+function renderSettingsTab() {
+  _content.appendChild(h3('⚙️ Settings'));
+  /* Quality — graphics.js exposes ctx.setQuality(level). */
+  var qRow = document.createElement('div');
+  qRow.className = 'ph-row';
+  var qLabel = document.createElement('span'); qLabel.textContent = 'Graphics quality';
+  qRow.appendChild(qLabel);
+  _content.appendChild(qRow);
+  var hasQuality = _ctx && typeof _ctx.setQuality === 'function';
+  ['low', 'medium', 'high'].forEach(function (level) {
+    var b = bigBtn((level === _quality ? '● ' : '○ ') + level[0].toUpperCase() + level.slice(1), '', function () {
+      _quality = level;
+      if (hasQuality) {
+        try { _ctx.setQuality(level); toast('Quality: ' + level); } catch (e) { /* ignore */ }
+      }
+      renderTab();
+    });
+    if (!hasQuality) b.disabled = true;
+    _content.appendChild(b);
+  });
+  if (!hasQuality) _content.appendChild(note('Quality control is not loaded yet — graphics.js publishes ctx.setQuality.'));
+  /* Sound effects on/off. */
+  var sfxBtn = bigBtn((_sfxMuted ? '🔇 Sound effects: OFF' : '🔊 Sound effects: ON'), '', function () {
+    _sfxMuted = !_sfxMuted;
+    try {
+      if (_ctx && _ctx.audio && typeof _ctx.audio.setSfxMuted === 'function') _ctx.audio.setSfxMuted(_sfxMuted);
+    } catch (e) { /* audio module may not offer an SFX mute yet */ }
+    renderTab();
+  });
+  _content.appendChild(sfxBtn);
+  if (!(_ctx && _ctx.audio && typeof _ctx.audio.setSfxMuted === 'function')) {
+    _content.appendChild(note('Sound-effects mute needs audio.js to expose setSfxMuted — the button still remembers your choice for this session.'));
+  }
+  /* Music mute — the contract API. */
+  var music = (_ctx && _ctx.audio && _ctx.audio.music) || null;
+  var muted = !!(music && music.muted);
+  var mBtn = bigBtn((muted ? '🔇 Music: MUTED' : '🎵 Music: ON') + ' — tap to toggle', '', function () {
+    try {
+      if (music && typeof music.toggleMute === 'function') music.toggleMute();
+    } catch (e) { /* ignore */ }
+    renderTab();
+  });
+  if (!music || typeof music.toggleMute !== 'function') mBtn.disabled = true;
+  _content.appendChild(mBtn);
+  if (!music) _content.appendChild(note('Music controls appear once audio.js is loaded.'));
+  _content.appendChild(note('Tip: press Tab or tap 📱 to close the phone. The world keeps running while you browse.'));
+}
+
+function currentTrackName() {
+  /* ONLY names the audio module itself reports — never invent a title. */
+  try {
+    var music = (_ctx && _ctx.audio && _ctx.audio.music) || null;
+    if (!music) return null;
+    if (typeof music.getCurrentTrack === 'function') {
+      var t = music.getCurrentTrack();
+      if (t && typeof t === 'object' && t.title) return String(t.title);
+      if (typeof t === 'string' && t) return t;
+    }
+    if (typeof music.currentTrack === 'string' && music.currentTrack) return music.currentTrack;
+    if (music.currentTrack && typeof music.currentTrack === 'object' && music.currentTrack.title) return String(music.currentTrack.title);
+    if (typeof music.current === 'string' && music.current) return music.current;
+    if (typeof music.nowPlaying === 'string' && music.nowPlaying) return music.nowPlaying;
+  } catch (e) { /* ignore */ }
+  return null;
+}
+
+function renderMusicTab() {
+  _content.appendChild(h3('🎵 Music'));
+  var music = (_ctx && _ctx.audio && _ctx.audio.music) || null;
+  if (!music) {
+    _content.appendChild(note('Music is not loaded yet — audio.js wires the 3000 Studios shuffle. No track invented here: the name appears only once the music module reports it.'));
+    return;
+  }
+  var name = currentTrackName();
+  var row = document.createElement('div');
+  row.className = 'ph-row';
+  var k = document.createElement('span'); k.textContent = 'Now playing';
+  var v = document.createElement('b'); v.textContent = name || '—';
+  row.appendChild(k); row.appendChild(v);
+  _content.appendChild(row);
+  if (!name) _content.appendChild(note('The music module has not reported a track name yet — nothing invented, it shows up as soon as it does.'));
+  _content.appendChild(bigBtn('⏭️ Next track', '', function () {
+    try { if (typeof music.next === 'function') music.next(); } catch (e) { /* ignore */ }
+    setTimeout(function () { if (_open && _tab === 'music') renderTab(); }, 150);
+  }));
+  var hasShuffle = typeof music.shuffle === 'function' || typeof music.setShuffle === 'function';
+  _content.appendChild(bigBtn('🔀 Shuffle ' + (hasShuffle ? '' : '(uses Next)'), '', function () {
+    try {
+      if (typeof music.shuffle === 'function') music.shuffle();
+      else if (typeof music.setShuffle === 'function') music.setShuffle(true);
+      else if (typeof music.next === 'function') music.next();
+    } catch (e) { /* ignore */ }
+    setTimeout(function () { if (_open && _tab === 'music') renderTab(); }, 150);
+  }));
+  var muted = !!music.muted;
+  _content.appendChild(bigBtn(muted ? '🔇 Music: MUTED — tap to unmute' : '🎵 Music: ON — tap to mute', 'pink', function () {
+    try { if (typeof music.toggleMute === 'function') music.toggleMute(); } catch (e) { /* ignore */ }
+    setTimeout(function () { if (_open && _tab === 'music') renderTab(); }, 100);
+  }));
+  _content.appendChild(note('3000 Studios radio — verified tracks only, shuffled.'));
+}
+
+function renderTab() {
+  if (!_content) return;
+  try {
+    stopMapTimer();
+    _content.innerHTML = '';
+    Object.keys(_tabBtns).forEach(function (id) {
+      var b = _tabBtns[id];
+      if (b) b.classList.toggle('active', id === _tab);
+    });
+    if (_tab === 'map') renderMapTab();
+    else if (_tab === 'inventory') renderInventoryTab();
+    else if (_tab === 'shop') renderShopTab();
+    else if (_tab === 'customize') renderCustomizeTab();
+    else if (_tab === 'settings') renderSettingsTab();
+    else if (_tab === 'music') renderMusicTab();
+    else renderMapTab();
+  } catch (e) {
+    try { console.warn('[phone] tab render failed:', e); } catch (e2) { /* ignore */ }
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* keyboard — Tab toggles; Escape closes (and must not also pop help)  */
+/* ------------------------------------------------------------------ */
+
+function onKeyDown(e) {
+  try {
+    if (!e || !e.code) return;
+    if (e.code === PHONE_KEY) {
+      /* Tab is the phone key. Don't hijack it while the user is typing
+         in a real text field inside the phone (none exist today, but
+         future shop/customize inputs must keep Tab). */
+      var tag = (e.target && e.target.tagName) ? String(e.target.tagName).toLowerCase() : '';
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      e.preventDefault();
+      togglePhone();
+      return;
+    }
+    if (e.code === 'Escape' && _open) {
+      /* Base step() opens the help panel on the menu (Escape) edge every
+         frame. Closing the phone here + hiding help in update() keeps
+         one keypress from opening help on top of the phone. */
+      e.preventDefault();
+      closePhone();
+    }
+  } catch (err) { /* keyboard must never throw */ }
+}
+
+/* ------------------------------------------------------------------ */
+/* init — never throws, Node-safe                                      */
+/* ------------------------------------------------------------------ */
+
+export function init(ctx) {
+  try {
+    _ctx = ctx || null;
+    if (!hasDom()) return false; /* Node / harness: nothing to build, game unaffected */
+    buildPhoneProp();
+    buildDom();
+    addHudButton();
+    if (typeof window !== 'undefined' && window && window.addEventListener) {
+      window.addEventListener('keydown', onKeyDown, true);
+    }
+    try {
+      if (_ctx && typeof _ctx.registerUpdate === 'function') _ctx.registerUpdate(update);
+    } catch (e) { /* frame updates are optional — Tab/button still work */ }
+    return true;
+  } catch (e) {
+    try { console.warn('[phone] init failed (game still playable):', e); } catch (e2) { /* ignore */ }
+    return false;
+  }
+}
+
+export default {
+  init: init,
+  update: update,
+  openPhone: openPhone,
+  closePhone: closePhone,
+  togglePhone: togglePhone,
+  isOpen: isOpen,
+  PHONE_KEY: PHONE_KEY
+};

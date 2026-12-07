@@ -37,11 +37,10 @@ function start() {
     }
   } catch (e) { /* fullscreen is optional */ }
   /* Cache discipline (JC-P2-11 lesson): versioned URL, bump ?v= on change.
-     ?v=5 (JC-P3-05): cafe signs at eye level, beam/floats moved to the
-     cafe SW corner, ground path to the door, signs/awnings/posters/
-     billboard on south faces, video loading observable + retried,
-     animated screen fallbacks, camera pitch capped. */
-  import('/game/jerica-game.js?v=5').catch(showImportError);
+     ?v=6 (JC-P3-06, rebased onto P3-05): apartment, shop + customization,
+     DAD, phone menu, webs + Sky Climb, puppy, SFX + 3000 Studios radio,
+     shadows fix. */
+  import('/game/jerica-game.js?v=6').catch(showImportError);
 }
 
 function exitGame() {
