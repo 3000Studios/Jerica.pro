@@ -109,11 +109,15 @@ function silentApi() {
   return {
     play: function () {},
     _tick: function () {},
+    setSfxMuted: function () { return false; },
+    setSfxVolume: function () { return 0; },
     music: {
       toggleMute: function () { return false; },
       next: function () {},
       start: function () {},
       currentTrack: function () { return null; },
+      setVolume: function () { return 0; },
+      get volume() { return 0; },
       get muted() { return false; }
     }
   };
@@ -128,7 +132,15 @@ function createAudio(ctx) {
   var master = null;    /* SFX master gain */
   var noiseBuf = null;  /* shared 1s white-noise buffer */
   var muted = !!(ctx.save && ctx.save.audioMuted);
-  var sfxMuted = false; /* phone Settings SFX toggle (music unaffected) */
+  var sfxMuted = !!(ctx.save && ctx.save.sfxMuted); /* phone Settings SFX toggle (music unaffected) */
+  var sfxVolume = (ctx.save && typeof ctx.save.sfxVolume === 'number') ? Math.min(1, Math.max(0, ctx.save.sfxVolume)) : 0.9;
+  var musicVolume = (ctx.save && typeof ctx.save.musicVolume === 'number') ? Math.min(1, Math.max(0, ctx.save.musicVolume)) : 0.5;
+  function persistAudio() {
+    try {
+      if (ctx.save) { ctx.save.sfxMuted = sfxMuted; ctx.save.sfxVolume = sfxVolume; ctx.save.musicVolume = musicVolume; }
+      if (typeof ctx.persist === 'function') ctx.persist();
+    } catch (err) { /* non-critical */ }
+  }
   var lastPlay = {};    /* name -> last performance.now() */
   var lastPhase = 0;    /* walkPhase at last footstep check */
   var unlocked = false;
@@ -155,7 +167,7 @@ function createAudio(ctx) {
       if (!actx) {
         actx = new AC();
         master = actx.createGain();
-        master.gain.value = muted ? 0 : 0.9;
+        master.gain.value = muted ? 0 : sfxVolume;
         master.connect(actx.destination);
       }
       if (actx.state === 'suspended') actx.resume();
@@ -376,7 +388,7 @@ function createAudio(ctx) {
     try {
       musicEl = new Audio();
       musicEl.preload = 'auto';
-      musicEl.volume = muted ? 0 : 0.5;
+      musicEl.volume = muted ? 0 : musicVolume;
       musicEl.loop = false;
       musicEl.addEventListener('ended', function () { nextTrack(); });
       musicEl.addEventListener('error', function () {
@@ -416,8 +428,8 @@ function createAudio(ctx) {
   function toggleMute() {
     muted = !muted;
     try {
-      if (master) master.gain.value = muted ? 0 : 0.9;
-      if (musicEl) musicEl.volume = muted ? 0 : 0.5;
+      if (master) master.gain.value = muted ? 0 : sfxVolume;
+      if (musicEl) musicEl.volume = muted ? 0 : musicVolume;
     } catch (err) { /* ignore */ }
     persistMute();
     return muted;
@@ -446,7 +458,9 @@ function createAudio(ctx) {
     _tick: tick,
     /* Phone Settings panel: mute sound effects only (music keeps
        playing). Returns the new SFX-mute state. */
-    setSfxMuted: function (on) { sfxMuted = !!on; return sfxMuted; },
+    setSfxMuted: function (on) { sfxMuted = !!on; persistAudio(); return sfxMuted; },
+    setSfxVolume: function (v) { sfxVolume = Math.min(1, Math.max(0, Number(v) || 0)); try { if (master) master.gain.value = muted ? 0 : sfxVolume; } catch (err) {} persistAudio(); return sfxVolume; },
+    get sfxVolume() { return sfxVolume; },
     get sfxMuted() { return sfxMuted; },
     music: {
       toggleMute: toggleMute,
@@ -456,6 +470,8 @@ function createAudio(ctx) {
         if (!deck.length || deckPos >= deck.length) return null;
         return trackName(MUSIC_TRACKS[deck[deckPos]]);
       },
+      setVolume: function (v) { musicVolume = Math.min(1, Math.max(0, Number(v) || 0)); try { if (musicEl) musicEl.volume = muted ? 0 : musicVolume; } catch (err) {} persistAudio(); return musicVolume; },
+      get volume() { return musicVolume; },
       get muted() { return muted; }
     }
   };

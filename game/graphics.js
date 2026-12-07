@@ -66,6 +66,7 @@ var state = {
   puddles: null, puddleMats: [],
   processed: null,          /* WeakSet of meshes already flag-swept */
   sweepTimer: 0, audit: null, hudEl: null, hudBtns: {},
+  day: { enabled: true, t: 0.32, length: 600, persistTimer: 0, hemi: null },
   ready: false
 };
 
@@ -86,6 +87,7 @@ export function init(ctx) {
   var api = {
     setQuality: setQuality, getQuality: getQuality,
     setRain: setRain, getRain: getRain,
+    setDayCycle: setDayCycle, getDayCycle: getDayCycle, getDayTime: getDayTime,
     refreshShadows: refreshShadows, getAudit: getAudit
   };
   try {
@@ -108,6 +110,10 @@ export function init(ctx) {
     g.quality = state.quality;
     state.rain = g.rain === true;
     g.rain = state.rain;
+    state.day.enabled = g.dayCycle !== false;
+    g.dayCycle = state.day.enabled;
+    if (typeof g.dayTime === 'number' && g.dayTime >= 0 && g.dayTime < 1) state.day.t = g.dayTime;
+    g.dayTime = state.day.t;
 
     state.sun = findSun(state.G.scene);
     state.audit = auditScene(state.G.scene, state.sun);
@@ -139,12 +145,93 @@ export function init(ctx) {
 export function update(dt, t) {
   try {
     if (!state.ready || !state.G || !state.G.scene) return;
+    advanceDayCycle(typeof dt === 'number' ? dt : 0);
     state.sweepTimer += (typeof dt === 'number' ? dt : 0);
     if (state.sweepTimer >= 2) {
       state.sweepTimer = 0;
       applyShadowFlags(state.G.scene);
     }
   } catch (e) { /* never break the frame loop */ }
+}
+
+/* ------------------------------------------------------------------ */
+/* day cycle (JC-BUILD T1)                                             */
+/*                                                                     */
+/* Gentle time-of-day progression: a full cycle every DAY_LENGTH       */
+/* seconds of play. Pure palette math lives in dayCycleState() so it   */
+/* can be unit-tested headlessly; advanceDayCycle() applies it to the  */
+/* sun, hemisphere light, fog and exposure. Elevation is floored so    */
+/* the city never goes pitch black. Default ON, pausable in the       */
+/* phone Settings tab (persisted as save.graphics.dayCycle).           */
+/* ------------------------------------------------------------------ */
+var DAY_LENGTH = 600; /* seconds per full cycle */
+var DAY_KEYS = [
+  { t: 0.00, fog: 0x2a2340, sun: 0x8fa8ff, sunI: 0.55, hemiI: 0.35, exp: 0.92 },
+  { t: 0.25, fog: 0xffb3d9, sun: 0xffd9a0, sunI: 1.6, hemiI: 0.75, exp: 1.0 },
+  { t: 0.42, fog: 0xe8a0c8, sun: 0xfff0d8, sunI: 2.2, hemiI: 0.9, exp: 1.05 },
+  { t: 0.62, fog: 0xe8a0c8, sun: 0xfff0d8, sunI: 2.2, hemiI: 0.9, exp: 1.05 },
+  { t: 0.78, fog: 0xff9e7a, sun: 0xffb37a, sunI: 1.5, hemiI: 0.7, exp: 1.0 },
+  { t: 0.92, fog: 0x35305e, sun: 0x9fb4ff, sunI: 0.6, hemiI: 0.38, exp: 0.93 },
+  { t: 1.00, fog: 0x2a2340, sun: 0x8fa8ff, sunI: 0.55, hemiI: 0.35, exp: 0.92 }
+];
+function lerpN(a, b, f) { return a + (b - a) * f; }
+function lerpColor(a, b, f) {
+  var ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255;
+  var br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
+  return (Math.round(lerpN(ar, br, f)) << 16) | (Math.round(lerpN(ag, bg, f)) << 8) | Math.round(lerpN(ab, bb, f));
+}
+/* t in [0,1): 0 = deep night, 0.5 = midday. Returns interpolated state. */
+export function dayCycleState(t) {
+  var x = ((typeof t === 'number' ? t : 0) % 1 + 1) % 1;
+  var a = DAY_KEYS[0], b = DAY_KEYS[DAY_KEYS.length - 1];
+  for (var i = 0; i < DAY_KEYS.length - 1; i++) {
+    if (x >= DAY_KEYS[i].t && x <= DAY_KEYS[i + 1].t) { a = DAY_KEYS[i]; b = DAY_KEYS[i + 1]; break; }
+  }
+  var f = b.t > a.t ? (x - a.t) / (b.t - a.t) : 0;
+  var ang = x * Math.PI * 2 - Math.PI / 2; /* sun path: rises, peaks midday */
+  return {
+    t: x, sunAngle: ang,
+    sunX: Math.cos(ang) * 80, sunY: Math.max(14, Math.sin(ang) * 95), sunZ: 30 + Math.sin(ang * 0.5) * 18,
+    fog: lerpColor(a.fog, b.fog, f), sunColor: lerpColor(a.sun, b.sun, f),
+    sunI: lerpN(a.sunI, b.sunI, f), hemiI: lerpN(a.hemiI, b.hemiI, f), exp: lerpN(a.exp, b.exp, f)
+  };
+}
+export function setDayCycle(on) {
+  state.day.enabled = !!on;
+  try {
+    if (state.save) {
+      if (!state.save.graphics || typeof state.save.graphics !== 'object') state.save.graphics = {};
+      state.save.graphics.dayCycle = state.day.enabled;
+      state.save.graphics.dayTime = state.day.t;
+    }
+    if (state.ctx && typeof state.ctx.persist === 'function') state.ctx.persist();
+  } catch (e) { /* ignore */ }
+  if (state.day.enabled) advanceDayCycle(0);
+  return state.day.enabled;
+}
+export function getDayCycle() { return state.day.enabled; }
+export function getDayTime() { return state.day.t; }
+function advanceDayCycle(dt) {
+  if (!state.day.enabled || !state.sun) return;
+  try {
+    state.day.t = (state.day.t + dt / DAY_LENGTH) % 1;
+    var d = dayCycleState(state.day.t);
+    state.sun.position.set(d.sunX, d.sunY, d.sunZ);
+    if (state.sun.color && typeof state.sun.color.setHex === 'function') state.sun.color.setHex(d.sunColor);
+    state.sun.intensity = d.sunI;
+    if (!state.day.hemi && state.G && state.G.scene) {
+      state.G.scene.traverse(function (o) { if (!state.day.hemi && o && o.isHemisphereLight) state.day.hemi = o; });
+    }
+    if (state.day.hemi) state.day.hemi.intensity = d.hemiI;
+    if (state.G.scene.fog && typeof state.G.scene.fog.color.setHex === 'function') state.G.scene.fog.color.setHex(d.fog);
+    if (state.G.renderer) state.G.renderer.toneMappingExposure = d.exp;
+    state.day.persistTimer += dt;
+    if (state.day.persistTimer >= 30) {
+      state.day.persistTimer = 0;
+      if (state.save && state.save.graphics) state.save.graphics.dayTime = state.day.t;
+      if (state.ctx && typeof state.ctx.persist === 'function') state.ctx.persist();
+    }
+  } catch (e) { /* day cycle must never break a frame */ }
 }
 
 /* ------------------------------------------------------------------ */

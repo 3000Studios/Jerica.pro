@@ -1,4 +1,12 @@
 /* Jerica's City — shared shell behaviour. No dead features. */
+/* SISTER_CITIES — the Connected Cities family links (JC-BUILD T1).
+   THE single place to edit these for the assets/jerica/ shell; the
+   footer markup on each page mirrors this list. See docs/CONNECTED-CITIES.md. */
+var SISTER_CITIES = [
+  { name: "Jadon's City", url: 'https://jadon.pro' },
+  { name: 'Dad Town', url: 'https://3000studios.space' }
+];
+try { window.SISTER_CITIES = Object.freeze(SISTER_CITIES.slice()); } catch (e) { /* read-only elsewhere */ }
 (function () {
   'use strict';
   // Footer year.

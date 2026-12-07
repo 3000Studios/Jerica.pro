@@ -1,3 +1,11 @@
+/* SISTER_CITIES — the Connected Cities family links (JC-BUILD T1).
+   THE single place to edit these for the assets/site/ shell; the
+   footer markup on each page mirrors this list. See docs/CONNECTED-CITIES.md. */
+export const SISTER_CITIES = Object.freeze([
+  { name: "Jadon's City", url: 'https://jadon.pro' },
+  { name: 'Dad Town', url: 'https://3000studios.space' }
+]);
+
 // Jerica's City site boot: wires the seven Living Web Engine modules. No trackers, no cookies, no third-party code.
 import { initPerformance, perf } from './engine/performance.js';
 import { initMotion, motion } from './engine/motion.js';

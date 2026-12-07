@@ -48,6 +48,7 @@ import * as PhoneMod from '/game/phone.js?v=1';
 import * as WebsMod from '/game/webs.js?v=1';
 import * as ClimbMod from '/game/climb.js?v=1';
 import * as PuppyMod from '/game/puppy.js?v=1';
+import * as HudMode from '/game/hud-mode.js?v=1';
 
 /* ---------------- Jerica (rebranded protagonist spec) ---------------- */
 export var JERICA_SPEC = {
@@ -1521,6 +1522,12 @@ export function applySaveDefaults(s) {
   if (!Array.isArray(s.inventory)) s.inventory = [];
   if (typeof s.paintballs !== 'number' || isNaN(s.paintballs) || s.paintballs < 0) s.paintballs = 10;
   if (typeof s.audioMuted !== 'boolean') s.audioMuted = false;
+  if (typeof s.sfxMuted !== 'boolean') s.sfxMuted = false;
+  if (typeof s.sfxVolume !== 'number' || isNaN(s.sfxVolume)) s.sfxVolume = 0.9;
+  if (typeof s.musicVolume !== 'number' || isNaN(s.musicVolume)) s.musicVolume = 0.5;
+  s.sfxVolume = Math.min(1, Math.max(0, s.sfxVolume));
+  s.musicVolume = Math.min(1, Math.max(0, s.musicVolume));
+  if (['show', 'hide', 'clean'].indexOf(s.hudMode) < 0) s.hudMode = 'show';
   if (typeof s.puppy !== 'boolean') s.puppy = false;
   if (!s.apartment || typeof s.apartment !== 'object') {
     /* same defaults as apartment.js DEFAULT_APARTMENT */
@@ -1537,7 +1544,7 @@ export function applySaveDefaults(s) {
       skin: 'skin-tan', hat: 'hat-none', glasses: 'glasses-none',
       backpack: 'pack-none', jewelry: 'jewel-none' };
   }
-  if (!s.graphics || typeof s.graphics !== 'object') s.graphics = { quality: 'medium', rain: false };
+  if (!s.graphics || typeof s.graphics !== 'object') s.graphics = { quality: 'medium', rain: false, dayCycle: true, dayTime: 0.32 };
   if (!s.course || typeof s.course !== 'object') {
     s.course = { bestHeight: 0, bestTime: null, checkpoint: 0, completions: 0, summit: false };
   }
@@ -1588,15 +1595,37 @@ function setObjective(text, done) {
   o.classList.toggle('done', !!done);
 }
 
-function setHudVisible(v) {
+/* JC-BUILD T1: three-mode HUD (Normal / Hidden / 100% hidden — clean
+   view), logic in game/hud-mode.js, mode persisted as save.hudMode.
+   G.hudVisible stays as the legacy boolean (true only in Normal). */
+var _cleanTaps = (typeof HudMode.createTripleTapTracker === 'function')
+  ? HudMode.createTripleTapTracker({ windowMs: 900, radiusPx: 80, count: 3 }) : null;
+function setHudMode(mode, silent) {
+  var m = HudMode.normalizeHudMode(mode);
   var hud = el('hud');
-  if (hud) hud.classList.toggle('hud--hidden', !v);
+  if (hud) hud.classList.toggle('hud--hidden', m !== 'show');
+  try {
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.classList.toggle('hud-clean', m === 'clean');
+      document.body.classList.toggle('hud-off', m === 'hide');
+    }
+  } catch (e) { /* body classes are the clean-mode switch — best effort in headless */ }
   var btn = el('hudBtn');
-  if (btn) { btn.setAttribute('aria-pressed', String(!v)); btn.textContent = v ? '👁' : '👁‍🗨'; }
+  if (btn) { btn.setAttribute('aria-pressed', String(m !== 'show')); btn.textContent = m === 'show' ? '👁' : '👁‍🗨'; }
   var hint = el('hint');
-  if (hint) hint.style.display = v ? '' : 'none';
-  if (G) G.hudVisible = v;
+  if (hint) hint.style.display = m === 'show' ? '' : 'none';
+  if (G) { G.hudVisible = m === 'show'; G.hudMode = m; }
+  try {
+    if (G && G.save) { G.save.hudMode = m; saveGame(); }
+  } catch (e) { /* persistence is best-effort */ }
+  if (!silent) {
+    if (m === 'clean') toast('Clean view — U, a quick triple-tap, or Esc brings the HUD back');
+    else if (m === 'hide') toast('HUD hidden — U or the eye button brings it back');
+  }
+  return m;
 }
+function cycleHud() { return setHudMode(HudMode.cycleHudMode(G ? G.hudMode : 'show')); }
+function setHudVisible(v) { return setHudMode(v ? 'show' : 'hide', true) === 'show'; }
 
 export function boot() {
   if (G) return G;
@@ -1680,13 +1709,23 @@ export function boot() {
     renderer: renderer, scene: scene, camera: camera, jerica: jerica, pivots: pivots,
     player: player, cam: cam, input: input, colliders: built.colliders,
     solidMeshes: built.solidMeshes, foundCafe: !!(save && save.foundCafe),
-    hudVisible: true, errors: 0, lastSave: 0, clock: new THREE.Clock(),
+    hudVisible: !(save && save.hudMode && save.hudMode !== 'show'), hudMode: (save && save.hudMode) || 'show', errors: 0, lastSave: 0, clock: new THREE.Clock(),
     raycaster: new THREE.Raycaster(), tmpV: new THREE.Vector3(),
     save: save, moduleUpdates: [], p3: null
   };
 
   /* HUD wiring */
-  el('hudBtn').addEventListener('click', function () { setHudVisible(!G.hudVisible); });
+  el('hudBtn').addEventListener('click', function () { cycleHud(); });
+  setHudMode(G.hudMode, true);
+  /* Clean-view restore: quick triple-tap anywhere on touch (touch
+     pointers only — drags/mouse/fire can never trip it; see hud-mode.js). */
+  try {
+    document.addEventListener('pointerdown', function (e) {
+      if (!G || G.hudMode !== 'clean' || !_cleanTaps || !e) return;
+      var hit = _cleanTaps.push({ t: Date.now(), x: e.clientX || 0, y: e.clientY || 0, pointerType: e.pointerType });
+      if (hit) { setHudMode('show', true); toast('HUD is back — clean view off'); }
+    });
+  } catch (e) { /* U + Esc remain as restore paths */ }
   el('helpBtn').addEventListener('click', function () { el('helpPanel').hidden = false; });
   el('helpClose').addEventListener('click', function () { el('helpPanel').hidden = true; });
   el('startOver').addEventListener('click', function () {
@@ -1775,6 +1814,8 @@ function initP306Modules() {
     toast: toast, setObjective: setObjective,
     registerUpdate: function (fn) { if (typeof fn === 'function') moduleUpdates.push(fn); },
     audio: null, setQuality: null, getQuality: null, openCustomize: null,
+    setHudMode: function (m) { return setHudMode(m); },
+    getHudMode: function () { return G ? G.hudMode : 'show'; },
     refreshColliders: refreshColliders,
     modules: {},
     webs: null, dad: null, climb: null, puppy: null, graphics: null
@@ -1881,8 +1922,11 @@ function step() {
   if (G.cam.pitch > 0.55) G.cam.pitch = 0.55;
 
   /* HUD toggle (U) + help (H) — edges from the input state */
-  if (st.hud) setHudVisible(!G.hudVisible);
-  if (st.menu) el('helpPanel').hidden = false;
+  if (st.hud) cycleHud();
+  if (st.menu) {
+    el('helpPanel').hidden = false;
+    if (G.hudMode === 'clean') setHudMode('show', true);
+  }
 
   /* movement, camera-relative */
   var sprint = st.sprint || st.sprintTap;

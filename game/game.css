@@ -71,3 +71,18 @@ body.playing .site-header, body.playing .site-footer, body.playing #start { disp
   .hudbtn { top: auto; bottom: .75rem; right: .75rem; }
   .objective { max-width: 62vw; font-size: .9rem; }
 }
+
+/* ---- JC-BUILD T1: 100% hidden — clean view (body.hud-clean) ----
+   Hides EVERYTHING overlaying the world: HUD panels, chips, prompts,
+   toasts, touch buttons + stick, the graphics pill and the eye button
+   itself. display:none (not opacity) so hidden touch controls stop
+   eating taps. Menus are NEVER hidden: .panel dialogs inside #app and
+   the phone (#jerica-phone, a body-level menu) stay reachable — Esc
+   opens the help panel, and U / triple-tap also restore the HUD. */
+body.hud-clean #app > :not(.panel) { display: none !important; }
+body.hud-clean #jerica-shop, body.hud-clean #jerica-customize,
+body.hud-clean #apt-decorate, body.hud-clean #apt-decorate-toggle,
+body.hud-clean #dadHud, body.hud-clean #dadPrompt,
+body.hud-clean #puppyBubble, body.hud-clean #webBtn,
+body.hud-clean #jerica-shopbtn, body.hud-clean #jerica-coins,
+body.hud-clean #jerica-customizebtn { display: none !important; }

@@ -1,5 +1,5 @@
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self' https://pagead2.googlesyndication.com; style-src 'self'; img-src 'self' data: https://pagead2.googlesyndication.com; media-src 'self'; connect-src 'self' https://pagead2.googlesyndication.com; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'self'
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-UCenTieXj0y0DGoZqAwJrrOD15eFovATBtyXy7ARBe8=' 'sha256-YkyYWd0sKcclRw781rBRYOxTNbOY3bJ72RybkoBoWNI=' 'sha256-pgn8HrPXNyB4oCn4IORaRWcIGl50Ahyq4MqJsTQ1fg0=' 'sha256-vaz0/mr7MO9FJdyyZVKq3HZfP9PRSjLLWORRaN9MZqk=' 'sha256-wHOda8W/ZzTWUrZ0HPY6uK1gXpNsVYSeppP90sA57Mw='; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'self'
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   X-Content-Type-Options: nosniff
   X-Frame-Options: SAMEORIGIN

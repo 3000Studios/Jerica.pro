@@ -708,7 +708,11 @@ function renderCustomizeTab() {
 
 function renderSettingsTab() {
   _content.appendChild(h3('⚙️ Settings'));
-  /* Quality — graphics.js exposes ctx.setQuality(level). */
+  /* Sync local mirrors from live state so reopening the phone never
+     shows a stale quality / SFX choice (JC-BUILD T1 audit). */
+  try { if (_ctx && typeof _ctx.getQuality === 'function') _quality = _ctx.getQuality(); } catch (e) { /* keep last */ }
+  try { if (_ctx && _ctx.audio && typeof _ctx.audio.sfxMuted === 'boolean') _sfxMuted = _ctx.audio.sfxMuted; } catch (e) { /* keep last */ }
+  /* Quality — graphics.js exposes ctx.setQuality(level) (persisted in save.graphics). */
   var qRow = document.createElement('div');
   qRow.className = 'ph-row';
   var qLabel = document.createElement('span'); qLabel.textContent = 'Graphics quality';
@@ -727,7 +731,39 @@ function renderSettingsTab() {
     _content.appendChild(b);
   });
   if (!hasQuality) _content.appendChild(note('Quality control is not loaded yet — graphics.js publishes ctx.setQuality.'));
-  /* Sound effects on/off. */
+  /* HUD display mode (JC-BUILD T1): Normal / Hidden / 100% hidden — clean view. */
+  var hRow = document.createElement('div');
+  hRow.className = 'ph-row';
+  var hLabel = document.createElement('span'); hLabel.textContent = 'Heads-up display';
+  hRow.appendChild(hLabel);
+  _content.appendChild(hRow);
+  var hudMode = 'show';
+  try { if (_ctx && typeof _ctx.getHudMode === 'function') hudMode = _ctx.getHudMode(); else if (_ctx && _ctx.save) hudMode = _ctx.save.hudMode || 'show'; } catch (e) { /* default show */ }
+  [['show', 'Normal'], ['hide', 'Hidden'], ['clean', '100% hidden — clean view']].forEach(function (pair) {
+    var mode = pair[0];
+    var b = bigBtn((mode === hudMode ? '● ' : '○ ') + pair[1], mode === 'clean' ? 'pink' : '', function () {
+      try {
+        if (_ctx && typeof _ctx.setHudMode === 'function') _ctx.setHudMode(mode);
+        else if (_ctx && _ctx.save) { _ctx.save.hudMode = mode; if (typeof _ctx.persist === 'function') _ctx.persist(); }
+      } catch (e) { /* ignore */ }
+      if (mode === 'clean') { closePhone(); return; }
+      renderTab();
+    });
+    if (!(_ctx && typeof _ctx.setHudMode === 'function')) b.disabled = true;
+    _content.appendChild(b);
+  });
+  _content.appendChild(note('Clean view hides everything over the world. Bring the HUD back with U, a quick triple-tap on touch, or Esc.'));
+  /* Day cycle (JC-BUILD T1) — graphics.js setDayCycle, persisted in save.graphics. */
+  var gfx = (_ctx && _ctx.graphics) || null;
+  var dayOn = true;
+  try { if (gfx && typeof gfx.getDayCycle === 'function') dayOn = gfx.getDayCycle(); else if (_ctx && _ctx.save && _ctx.save.graphics) dayOn = _ctx.save.graphics.dayCycle !== false; } catch (e) { /* default on */ }
+  var dBtn = bigBtn(dayOn ? '🌞 Day cycle: ON — tap to pause time of day' : '🌙 Day cycle: PAUSED — tap to resume', '', function () {
+    try { if (gfx && typeof gfx.setDayCycle === 'function') gfx.setDayCycle(!dayOn); } catch (e) { /* ignore */ }
+    renderTab();
+  });
+  if (!gfx || typeof gfx.setDayCycle !== 'function') dBtn.disabled = true;
+  _content.appendChild(dBtn);
+  /* Sound effects on/off + volume (persisted via audio.js). */
   var sfxBtn = bigBtn((_sfxMuted ? '🔇 Sound effects: OFF' : '🔊 Sound effects: ON'), '', function () {
     _sfxMuted = !_sfxMuted;
     try {
@@ -736,10 +772,13 @@ function renderSettingsTab() {
     renderTab();
   });
   _content.appendChild(sfxBtn);
-  if (!(_ctx && _ctx.audio && typeof _ctx.audio.setSfxMuted === 'function')) {
-    _content.appendChild(note('Sound-effects mute needs audio.js to expose setSfxMuted — the button still remembers your choice for this session.'));
-  }
-  /* Music mute — the contract API. */
+  var sfxVol = 0.9;
+  try { if (_ctx && _ctx.audio && typeof _ctx.audio.sfxVolume === 'number') sfxVol = _ctx.audio.sfxVolume; } catch (e) { /* default */ }
+  _content.appendChild(bigBtn('Sound effects volume: ' + Math.round(sfxVol * 100) + '% — tap for +25% (wraps)', '', function () {
+    try { if (_ctx && _ctx.audio && typeof _ctx.audio.setSfxVolume === 'function') _ctx.audio.setSfxVolume(sfxVol >= 1 ? 0 : sfxVol + 0.25); } catch (e) { /* ignore */ }
+    renderTab();
+  }));
+  /* Music mute + volume — the contract API. */
   var music = (_ctx && _ctx.audio && _ctx.audio.music) || null;
   var muted = !!(music && music.muted);
   var mBtn = bigBtn((muted ? '🔇 Music: MUTED' : '🎵 Music: ON') + ' — tap to toggle', '', function () {
@@ -751,6 +790,13 @@ function renderSettingsTab() {
   if (!music || typeof music.toggleMute !== 'function') mBtn.disabled = true;
   _content.appendChild(mBtn);
   if (!music) _content.appendChild(note('Music controls appear once audio.js is loaded.'));
+  if (music && typeof music.setVolume === 'function') {
+    var mVol = (typeof music.volume === 'number') ? music.volume : 0.5;
+    _content.appendChild(bigBtn('Music volume: ' + Math.round(mVol * 100) + '% — tap for +25% (wraps)', '', function () {
+      try { music.setVolume(mVol >= 1 ? 0 : mVol + 0.25); } catch (e) { /* ignore */ }
+      renderTab();
+    }));
+  }
   _content.appendChild(note('Tip: press Tab or tap 📱 to close the phone. The world keeps running while you browse.'));
 }
 
