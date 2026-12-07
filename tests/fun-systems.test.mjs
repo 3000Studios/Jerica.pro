@@ -15,8 +15,8 @@ import { boardBonus, ensureBoardSave, BOARD_BONUS } from '../game/skateboard.js'
 import { eventReady, cooldownLeftSec, ensureEventSave, EVENT_COOLDOWN_MS } from '../game/lightup.js';
 
 /* ---------------- missions ---------------- */
-test('missions: 7 defs, every giver exists, all five patterns covered', () => {
-  assert.equal(MISSION_DEFS.length, 7);
+test('missions: 9 defs, every giver exists, all five patterns covered', () => {
+  assert.equal(MISSION_DEFS.length, 9);
   const patterns = new Set();
   for (const d of MISSION_DEFS) {
     assert.ok(GIVERS[d.giver], 'giver ' + d.giver + ' exists');
@@ -132,7 +132,7 @@ test('race: inactive race never advances; time formats m:ss.s', () => {
 });
 
 /* ---------------- shards ---------------- */
-test('shards: 25 unique spots, none inside a building footprint', () => {
+test('shards: 35 unique spots, none inside a building footprint', () => {
   assert.equal(SHARD_SPOTS.length, SHARD_TOTAL);
   const seen = new Set(SHARD_SPOTS.map(s => s.x + ',' + s.z));
   assert.equal(seen.size, SHARD_TOTAL);
@@ -157,7 +157,7 @@ test('shards: save sanitises found ids and derives the counter', () => {
   assert.deepEqual(s.shardsFound, [0, 3, 24]);
   assert.equal(s.shards, 3);
   assert.equal(allShardsFound(s), false);
-  s.shardsFound = Array.from({ length: 25 }, (_, i) => i);
+  s.shardsFound = Array.from({ length: 35 }, (_, i) => i);
   ensureShardSave(s);
   assert.equal(allShardsFound(s), true);
   assert.equal(s.shardsRewarded, false); /* payment itself happens in init, once */

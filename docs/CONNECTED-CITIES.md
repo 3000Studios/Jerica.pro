@@ -44,12 +44,14 @@ its own repo and its own deploy.
 ## Jerica's City blueprint (as built)
 
 - **District structure**: 12 planned districts; District 1 **Diamond Downtown**, District 2
-  **Crystal Shopping District** and District 3 **Starlight Beach** are playable —
-  plaza spawn, tower skyline, street grid with colliders, five enterable interiors
+  **Crystal Shopping District**, District 3 **Starlight Beach**, District 4 **Dreamland
+  Amusement Park** and District 5 **Rainbow Residential Estates** are playable —
+  plaza spawn, tower skyline, street grid with colliders, seven enterable interiors
   (Crystal Café, Jerica's Apartment, the Boutique, the Toy Shop, the Starlight Snack
-  Shack). Districts are added one at a time behind the same boot/collider/save patterns;
-  unbuilt districts are described, never faked as playable. The conventions Districts
-  2–3 were built with are written up in "District blueprint conventions" below.
+  Shack, the Dreamland Arcade, Nova's House). Districts are added one at a time behind
+  the same boot/collider/save patterns; unbuilt districts are described, never faked
+  as playable. The conventions Districts 2–5 were built with are written up in
+  "District blueprint conventions" below.
 - **Roads**: ground-plane street/sidewalk/plaza materials from the media-slot table; colliders
   are axis-aligned boxes collected at build time; module-added solids (apartment furniture)
   merge through a single `refreshColliders()` so there is one collision source of truth.
@@ -148,10 +150,26 @@ build fails soft and never kills boot.
   a handful of materials, and it reads at the day cycle's low sun. The shoreline is a
   collider line (look-don't-swim) with a gap only where the pier passes; the pier is
   a deck at ground level with rail colliders on both sides and an end stop.
+- **Animated structures** (District 4, JC-BUILD T5): a moving landmark (the ferris
+  wheel, the carousel) is ONE group rotated in the district's `init` update — shared
+  materials, transform writes only, no per-frame allocations, no new shaders. Parts
+  that must stay upright (wheel cabins) hang from pivot groups counter-rotated by
+  exactly the parent's angle. The structure's footprint is sealed by a fence ring in
+  the collider set (four thin walls, unit-tested closed), so players watch the ride
+  but can never clip a moving part. Emissive dressing (string lights, street lamps)
+  follows the day cycle through one pure function of the graphics day phase —
+  bright at night (phase < 0.16 or > 0.9), gentle by day.
+- **Interior mini-games** (District 4's Arcade, JC-BUILD T5): an interior earns a
+  mini-game when it is small, genuinely playable and economy-honest — a DOM panel of
+  real buttons (the game's pointer conventions), SFX through `ctx.audio`, prizes in
+  coins through the save at mission scale or below (Balloon Pop: 1 coin per pop in a
+  20-second round), and the high score latched in an additive save field
+  (`save.dreamland.arcadeBest`) with a pure, unit-tested prize/result helper.
 - **People & missions**: one giver per district stands on open ground inside it
   (checked against the district's own collider set in tests), and each district ships
   with one mission written as data in the shared mission system — no district-local
-  mission code.
+  mission code. A giver may live INSIDE their district's enterable interior (Nova in
+  her own house, District 5) — the talk prompt works the same through the door gap.
 - **Truth in labelling**: the day a district's geometry lands, its `city.json` status,
   its districts-page badge ("Open now", never before), and its `jerica/districts/*.md`
   page are updated in the same train.

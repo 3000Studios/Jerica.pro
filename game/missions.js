@@ -99,6 +99,33 @@ export var MISSION_DEFS = [
     pickupEmoji: '🐚',
     itemColor: '#ffd9a0',
     reward: 40
+  },
+  /* JC-BUILD T5 expansion missions — one per new district, same
+     data-only pattern as T3. */
+  {
+    id: 'fifi-lost-balloons', giver: 'fifi', pattern: 'collect',
+    title: 'Fifi\'s Lost Balloons',
+    text: 'A gust of wind scattered six of Fifi\'s fairground balloons all over Dreamland! Catch them all before they float away!',
+    items: [
+      { x: -60, z: -30 }, { x: -90, z: -44 }, { x: -58, z: 20 },
+      { x: -88, z: 36 }, { x: -64, z: 40 }, { x: -72, z: -46 }
+    ],
+    pickupLabel: 'balloons',
+    pickupEmoji: '🎈',
+    itemColor: '#ff8fb0',
+    reward: 45
+  },
+  {
+    id: 'nova-cupcake-rounds', giver: 'nova', pattern: 'collect',
+    title: 'Nova\'s Cupcake Rounds',
+    text: 'Neighbor Nova baked too many cupcakes (again!). She hands you a tray — deliver one to each glowing porch on Rainbow Row!',
+    items: [
+      { x: -36, z: -81.6 }, { x: 24, z: -81.6 }, { x: -24, z: -70.4 }
+    ],
+    pickupLabel: 'cupcakes',
+    pickupEmoji: '🧁',
+    itemColor: '#ffb3d9',
+    reward: 40
   }
 ];
 
@@ -116,7 +143,11 @@ export var GIVERS = {
      ground in their own district (Marla in the market square,
      Sandy on the sand by the boardwalk). */
   marla: { name: 'Marla', role: 'Crystal Market keeper', x: 76, z: 37.5, color: '#ffb347', hair: '#8a4a2a', h: 1.5 },
-  sandy: { name: 'Sandy', role: 'Starlight Beach keeper', x: 6, z: 61.5, color: '#7fe3b0', hair: '#f2d06b', h: 1.45 }
+  sandy: { name: 'Sandy', role: 'Starlight Beach keeper', x: 6, z: 61.5, color: '#7fe3b0', hair: '#f2d06b', h: 1.45 },
+  /* JC-BUILD T5: one giver per new district — Fifi on the Dreamland
+     midway, Nova inside her own house in the Rainbow Estates. */
+  fifi: { name: 'Fifi', role: 'Dreamland fairground host', x: -70, z: -18, color: '#ff8fb0', hair: '#ffd21f', h: 1.45 },
+  nova: { name: 'Nova', role: 'Rainbow Estates neighbour', x: -13.5, z: -90.5, color: '#7fd4ff', hair: '#ff5da2', h: 1.5 }
 };
 
 export var TALK_RANGE = 2.8;

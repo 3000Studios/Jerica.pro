@@ -48,8 +48,13 @@ function start() {
      picker, apartment themes).
      ?v=9 (JC-BUILD T4): the story campaign "The Night the Lights
      Went Out" — cutscene player (game/cutscene.js) + 8 chained story
-     missions (game/story.js) with pre-rendered Piper voice clips. */
-  import('/game/jerica-game.js?v=9').catch(showImportError);
+     missions (game/story.js) with pre-rendered Piper voice clips.
+     ?v=10 (JC-BUILD T5): world expansion wave 2 — District 4
+     Dreamland Amusement Park (ferris wheel, carousel, Arcade with
+     the Balloon Pop mini-game) + District 5 Rainbow Residential
+     Estates (8 rainbow houses, Nova's enterable house, Rainbow
+     Park), 2 expansion missions, crystal shards 25 → 35. */
+  import('/game/jerica-game.js?v=10').catch(showImportError);
 }
 
 function exitGame() {

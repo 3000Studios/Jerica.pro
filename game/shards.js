@@ -1,17 +1,26 @@
-/* CRYSTAL SHARDS — District 1 collectibles (JC-BUILD T2).
-   25 pink crystal shards scattered around Diamond Downtown, using the
-   same visual language as the boundary-shard ring in jerica-game.js
+/* CRYSTAL SHARDS — city collectibles (JC-BUILD T2, extended T5).
+   Pink crystal shards scattered around the city, using the same
+   visual language as the boundary-shard ring in jerica-game.js
    (pink emissive octahedra) at pocket size. Touch one to collect it:
    sparkle burst + 'coin' SFX, counter persists as save.shards /
-   save.shardsFound[], and a HUD chip (💎 n/25) sits under the
-   objective, styled like DAD's ammo pill. Collecting all 25 pays a
-   one-time completion reward (100 coins + toast), latched by
+   save.shardsFound[], and a HUD chip (💎 n/total) sits under the
+   objective, styled like DAD's ammo pill. Collecting them ALL pays
+   a one-time completion reward (100 coins + toast), latched by
    save.shardsRewarded so it can never double-pay.
    All spots are reachable on foot at ground level (a few sit up the
    café path / by the Sky Climb base where webs + climb routes shine,
-   but none REQUIRE them). Spots avoid every building footprint. */
+   but none REQUIRE them). Spots avoid every building footprint.
 
-export var SHARD_TOTAL = 25;
+   JC-BUILD T5 MIGRATION: 10 new spots (indices 25–34) landed with
+   Districts 4–5, raising the total 25 → 35. New spots are APPENDED,
+   so every existing save's shardsFound indices stay valid.
+   SHARD_TOTAL is derived from the spot list, so the HUD counter and
+   the completion text follow the new total automatically. A player
+   who already latched the 25-shard reward (shardsRewarded = true)
+   KEEPS it — the latch is never reset and the reward never pays
+   twice; they can still hunt the 10 new shards for the counter,
+   and reaching 35/35 shows the full count with the ✓ they earned. */
+
 export var SHARD_REWARD = 100;
 export var PICKUP_RADIUS = 1.6;
 
@@ -24,8 +33,18 @@ export var SHARD_SPOTS = [
   { x: 2, z: 52 }, { x: -2, z: -58 }, { x: 52, z: 2 }, { x: -52, z: -2 },
   { x: 34, z: 34 }, { x: -34, z: -34 }, { x: 40, z: -14 }, { x: -40, z: 16 },
   { x: 8, z: -70 }, { x: -12, z: 66 }, { x: 58, z: -16 },  /* Sky Climb base */
-  { x: 44, z: 44 }
+  { x: 44, z: 44 },
+  /* JC-BUILD T5 (indices 25–34): Dreamland Amusement Park */
+  { x: -58, z: -36 }, { x: -94, z: -40 }, { x: -58, z: 40 }, { x: -94, z: 30 },
+  { x: -66, z: -20 },
+  /* JC-BUILD T5 (indices 30–34): Rainbow Residential Estates */
+  { x: -40, z: -76 }, { x: 40, z: -76 }, { x: 0, z: -58 }, { x: -6, z: -96 },
+  { x: 20, z: -58 }
 ];
+
+/* Derived from the spot list — the counter, the completion check
+   and the reward toast all follow the current total (35 since T5). */
+export var SHARD_TOTAL = SHARD_SPOTS.length;
 
 export function ensureShardSave(save) {
   if (!Array.isArray(save.shardsFound)) save.shardsFound = [];
@@ -169,8 +188,10 @@ export function init(ctx) {
       refreshChip();
     }
 
-    /* a save that somehow holds all 25 without the reward (older
-       build, hand-edited) gets paid once, here, instead of never */
+    /* a save that somehow holds every shard without the reward
+       (older build, hand-edited) gets paid once, here, instead of
+       never. A save that latched the reward at the old 25 total
+       has shardsRewarded = true, so this can never double-pay. */
     if (allShardsFound(save) && !save.shardsRewarded) {
       save.shardsRewarded = true;
       save.coins = (typeof save.coins === 'number' ? save.coins : 0) + SHARD_REWARD;

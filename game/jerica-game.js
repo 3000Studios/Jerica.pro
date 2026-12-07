@@ -62,6 +62,11 @@ import * as LightupMod from '/game/lightup.js?v=1';
    other feature modules. */
 import * as District2Mod from '/game/district2.js?v=1';
 import * as District3Mod from '/game/district3.js?v=1';
+/* JC-BUILD T5 (world expansion wave 2): District 4 — Dreamland
+   Amusement Park, District 5 — Rainbow Residential Estates. Same
+   wiring as T3: geometry in boot(), init(ctx) hooks with the rest. */
+import * as District4Mod from '/game/district4.js?v=1';
+import * as District5Mod from '/game/district5.js?v=1';
 /* JC-BUILD T4 (story campaign): the cutscene player + "The Night the
    Lights Went Out" — story defs register into missions.js below. */
 import * as CutsceneMod from '/game/cutscene.js?v=1';
@@ -78,7 +83,7 @@ export var JERICA_SPEC = {
 };
 
 export var SAVE_KEY = 'jericas-city-save-v1';
-export var VERSION = 9; /* bump with every ?v= change on the game files */
+export var VERSION = 10; /* bump with every ?v= change on the game files */
 
 /* ---------------- media slots (JC-P3-04) ----------------
    ONE config the media agent fills in. Empty string = procedural
@@ -1711,7 +1716,8 @@ export function boot() {
     facadeTexture: facadeTexture, awningTexture: awningTexture,
     plasterTexture: plasterTexture, shadeHex: shadeHex, withMedia: withMedia
   };
-  [['district2', District2Mod, 'buildDistrict2'], ['district3', District3Mod, 'buildDistrict3']].forEach(function (spec) {
+  [['district2', District2Mod, 'buildDistrict2'], ['district3', District3Mod, 'buildDistrict3'],
+   ['district4', District4Mod, 'buildDistrict4'], ['district5', District5Mod, 'buildDistrict5']].forEach(function (spec) {
     try {
       var d = spec[1][spec[2]](THREE, districtHelpers);
       if (d && d.group) {
@@ -1958,6 +1964,14 @@ function initP306Modules() {
   if (district2) { ctx.district2 = district2; ctx.modules.district2 = district2; }
   var district3 = safeP3('district3', function () { return District3Mod.init(ctx); });
   if (district3) { ctx.district3 = district3; ctx.modules.district3 = district3; }
+  /* 9e. JC-BUILD T5 districts: ferris wheel / carousel / string
+     lights + the Arcade balloon-pop mini-game (district4) and the
+     Rainbow Estates lamp glow (district5). GEOMETRY was already
+     built in boot(); these are the live hooks. */
+  var district4 = safeP3('district4', function () { return District4Mod.init(ctx); });
+  if (district4) { ctx.district4 = district4; ctx.modules.district4 = district4; }
+  var district5 = safeP3('district5', function () { return District5Mod.init(ctx); });
+  if (district5) { ctx.district5 = district5; ctx.modules.district5 = district5; }
   /* 9d. JC-BUILD T4 story campaign — the cutscene player first (the
      story module plays scenes through it), then the campaign itself
      (mission hooks, finale dressing, the relit skyline, replay sign). */
@@ -2104,7 +2118,7 @@ function step() {
   if (where) {
     var inCafe = insideCafe(p.x, p.z);
     var label = inCafe ? 'Inside the Crystal Café'
-      : (District2Mod.labelAt(p.x, p.z) || District3Mod.labelAt(p.x, p.z) || 'Diamond Downtown');
+      : (District2Mod.labelAt(p.x, p.z) || District3Mod.labelAt(p.x, p.z) || District4Mod.labelAt(p.x, p.z) || District5Mod.labelAt(p.x, p.z) || 'Diamond Downtown');
     var sprinting = moving > 6.5 || (sprint && mlen > 0.1);
     var txt = label + ' · ' + (!p.grounded ? 'Jumping' : sprinting ? 'Sprinting' : moving > 0.5 ? 'Walking' : 'Standing');
     if (where._last !== txt) { where._last = txt; where.textContent = txt; }
