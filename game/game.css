@@ -31,6 +31,12 @@ body.playing .site-header, body.playing .site-footer, body.playing #start { disp
 .err p { margin: 0 0 .6rem; }
 
 /* ---- HUD ---- */
+#hud { inset: 0; } /* JC-P3-03: #hud is the positioned wrapper for the three
+  HUD blocks; with no offsets it shrink-wraps to 0x0 at the top-left of
+  #app, so .hud--tr resolved its right offset off-screen, .hud--bc centred
+  on x=0, and .hud--tl squeezed the objective to min-content width (the
+  ~5-line wrap). Full viewport makes the offsets resolve against the
+  screen as designed. */
 .hud { position: absolute; z-index: 20; display: flex; gap: .5rem; align-items: flex-start; }
 .hud--tl { top: .75rem; left: .75rem; flex-direction: column; }
 .hud--tr { top: .75rem; right: .75rem; }

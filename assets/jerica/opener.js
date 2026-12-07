@@ -3,9 +3,11 @@
    Static HTML + vanilla ES module + vendored three.js r160 (local only).
    No build step, no framework, no external CDNs, no fabricated music.
 
-   Sequence (V12 Part 14A):
-     1 black screen -> 2 particles -> 3 3000 Studios emblem -> 4 music gate
-     (user gesture only) -> 5 beat-sync if music on, timed otherwise ->
+   Sequence (V12 Part 14A, JC-P3-03):
+     1 black screen -> 2 particles -> 3 3000 Studios emblem ->
+     4 flyover auto-plays muted on load (no Begin gate; music stays OFF
+     until the visitor unmutes — audio still needs a gesture) ->
+     5 beat-sync if music on, timed otherwise ->
      6 aerial flight over procedural skyline -> 7 shopping district ->
      8 beach -> 9 amusement park -> 10 concert arena -> 11 Turbo Jeep ->
      12 full-city aerial -> 13 metallic title -> 14 Enter City -> /city/
@@ -770,23 +772,17 @@ async function startFlight(withMusic) {
 }
 
 /* ------------------------------------------------------------------ Boot
-   First paint is a black screen. Then:
-   - returning visitor (jc-seen-opener set) -> Welcome-back card
-   - otherwise -> Begin card (the user gesture that permits music)
-   The 3D scene is NOT built until Begin is pressed (fast first paint). */
+   JC-P3-03: the flyover auto-plays muted on load — no Begin gate, no
+   Welcome-back card. Music stays OFF (audio needs a gesture; the mute
+   toggle still starts it on click). The Begin / Welcome-back layers stay
+   in the DOM, dead but harmless, with their buttons still wired. The 3D
+   scene builds on first paint now (startFlight builds it lazily). */
 function boot() {
   updateMuteButton();
   volumeEl.value = String(Math.round(state.volume * 100));
-  if (hasSeen()) {
-    state.phase = 'begin';
-    showLayer('welcomeBack');
-    setStatus('Welcome back. Enter City or replay the intro.');
-  } else {
-    state.phase = 'begin';
-    showLayer('begin');
-    setStatus('Press Begin to watch the intro.');
-  }
-  btnBegin.focus({ preventScroll: true });
+  hideAllLayers();
+  startFlight(false);
+  btnSkip.focus({ preventScroll: true });
 }
 
 boot();

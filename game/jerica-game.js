@@ -26,7 +26,7 @@ export var JERICA_SPEC = {
 };
 
 export var SAVE_KEY = 'jericas-city-save-v1';
-export var VERSION = 2; /* bump with every ?v= change on the game files */
+export var VERSION = 3; /* bump with every ?v= change on the game files */
 
 /* ---------------- world layout (pure data, Node-testable) ---------------- */
 export var WORLD = {
@@ -338,6 +338,30 @@ function buildCafe(group, solidMeshes) {
   sign.position.set(c.doorX, 6.1, c.minZ - 0.3);
   sign.rotation.y = Math.PI; /* face north, toward the plaza */
   group.add(sign);
+  /* JC-P3-03: the door is on the north face, but the spawn approach meets
+     the blank west face and the plaza approach meets the blank south face —
+     put the name on those faces too, so the building reads as the café
+     from every approach. (South sign sits 0.5 out to clear the filler
+     slab, whose face is at maxZ + 0.4; west sign 0.3 out, filler at
+     minX - 0.4.) */
+  var signS = new THREE.Mesh(new THREE.PlaneGeometry(9, 1.7),
+    new THREE.MeshBasicMaterial({ map: signTexture('CRYSTAL CAFE', '#ff5da2'), transparent: true, fog: false }));
+  signS.position.set(cx, 6.1, c.maxZ + 0.5);
+  group.add(signS); /* default plane normal faces south (+Z) */
+  var signW = new THREE.Mesh(new THREE.PlaneGeometry(9, 1.7),
+    new THREE.MeshBasicMaterial({ map: signTexture('CRYSTAL CAFE', '#ff5da2'), transparent: true, fog: false }));
+  signW.position.set(c.minX - 0.3, 6.1, cz);
+  signW.rotation.y = -Math.PI / 2; /* face west, toward the spawn approach */
+  group.add(signW);
+  /* JC-P3-03: glowing door frame so the doorway itself reads at street
+     level from the north side. Visual only — not a collider, not in the
+     gap, so the walk-in path is unchanged. */
+  var glowMat = new THREE.MeshStandardMaterial({ color: '#ff5da2', emissive: '#ff5da2', emissiveIntensity: 1.4, roughness: 0.4 });
+  [-1, 1].forEach(function (s) {
+    var trim = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.6, 0.18), glowMat);
+    trim.position.set(c.doorX + s * (c.doorHalf + 0.15), 1.3, c.minZ - 0.25);
+    group.add(trim);
+  });
   /* counter */
   var counter = new THREE.Mesh(new THREE.BoxGeometry(4, 1.1, 1.6), mat('#7b2fbe', 0.7));
   counter.position.set(25.4, 0.55, 23.4); counter.castShadow = true; group.add(counter);
@@ -687,7 +711,7 @@ function step() {
   if (where) {
     var inCafe = insideCafe(p.x, p.z);
     var label = inCafe ? 'Inside the Crystal Café' : 'Diamond Downtown';
-    var txt = label + ' · ' + (sprint && moving > 0.5 ? 'Sprinting' : moving > 0.5 ? 'Walking' : 'Standing');
+    var txt = label + ' · ' + (!p.grounded ? 'Jumping' : sprint && moving > 0.5 ? 'Sprinting' : moving > 0.5 ? 'Walking' : 'Standing');
     if (where._last !== txt) { where._last = txt; where.textContent = txt; }
   }
 

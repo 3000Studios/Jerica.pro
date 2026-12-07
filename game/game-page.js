@@ -1,5 +1,7 @@
 /* /game/ page controller — mirrors Jadon's proven city-page.js pattern:
-   PLAY reveals the game shell and dynamically imports the game module,
+   PLAY routes through the sunrise cinematic (/game-opener.html?next=game),
+   which redirects back here with ?play=1 and auto-starts the game below.
+   start() reveals the game shell and dynamically imports the game module,
    which boots on import. ?play=1 deep-links straight into the game.
    The game module shows its own loader/error UI; this file only owns
    the start screen and the import failure path. */
@@ -34,8 +36,9 @@ function start() {
       doc.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(function () {});
     }
   } catch (e) { /* fullscreen is optional */ }
-  /* Cache discipline (JC-P2-11 lesson): versioned URL, bump ?v= on change. */
-  import('/game/jerica-game.js?v=2').catch(showImportError);
+  /* Cache discipline (JC-P2-11 lesson): versioned URL, bump ?v= on change.
+     ?v=3 (JC-P3-03): jump status line + café approach signs / door glow. */
+  import('/game/jerica-game.js?v=3').catch(showImportError);
 }
 
 function exitGame() {
@@ -43,7 +46,11 @@ function exitGame() {
   W.location.href = '/city/';
 }
 
-doc.getElementById('playBtn').addEventListener('click', start);
+/* JC-P3-03: PLAY goes through the sunrise cinematic first; the cinematic
+   redirects back here with ?play=1, which auto-starts the game below. */
+doc.getElementById('playBtn').addEventListener('click', function () {
+  W.location.href = '/game-opener.html?next=game';
+});
 var exitBtn = doc.getElementById('exitBtn');
 if (exitBtn) exitBtn.addEventListener('click', exitGame);
 if (/[?&]play=1\b/.test(W.location.search)) start();

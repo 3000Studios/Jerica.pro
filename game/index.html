@@ -9,8 +9,8 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/assets/jerica/site.css">
-<!-- ?v=1 cache-bust (JC-P2-11 lesson): bump on every change -->
-<link rel="stylesheet" href="/game/game.css?v=1">
+<!-- ?v=2 cache-bust (JC-P3-03): #hud inset fix — HUD blocks resolve against the viewport. -->
+<link rel="stylesheet" href="/game/game.css?v=2">
 <!-- JC-P3-02: no inline import map — the site CSP (script-src 'self',
      no 'unsafe-inline') blocks it, so the game imports three by absolute
      path '/lib/three.module.min.js' like game-opener.js and opener.js. -->
@@ -97,7 +97,7 @@
 <a href="/city/">City Hub</a>
 </nav></div></footer>
 <script src="/assets/jerica/site.js" defer></script>
-<!-- ?v=2 cache-bust (JC-P2-11 lesson): bump on every change -->
-<script type="module" src="/game/game-page.js?v=2"></script>
+<!-- ?v=3 cache-bust (JC-P3-03): PLAY routes via the sunrise cinematic. -->
+<script type="module" src="/game/game-page.js?v=3"></script>
 </body>
 </html>

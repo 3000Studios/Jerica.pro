@@ -1,7 +1,8 @@
 // Jerica's City V12 — In-Game City Opener (game-opener.js)
 // Procedural three.js sunrise city sequence. Static HTML + vanilla ES module.
-// Honest scope: this is an INTRO only. The playable game does not exist yet.
-// The handoff is /city/ (city hub; full playable city arrives in Phase 3).
+// Honest scope: this is an INTRO only — the playable game lives at /game/.
+// Handoff: end card / Continue goes to /game/; with ?next=game the intro
+// auto-redirects to /game/?play=1 when it finishes or is skipped.
 // Music: ONLY the verified CC0 jazz loop (/audio/jazz-loop.mp3), optional,
 // after user interaction, default silent. No other music exists or is used.
 
@@ -43,8 +44,29 @@ const state = {
 };
 
 // ---------------------------------------------------------------------------
+// JC-P3-03: ?next=game — arrived from /game/ PLAY. The cinematic always
+// plays (no resume card) and hands back to /game/?play=1 on finish/skip.
+// ---------------------------------------------------------------------------
+const nextParam = new URLSearchParams(location.search).get('next');
+const nextIsGame = nextParam === 'game';
+let redirectTimer = 0;
+function armGameRedirect() {
+  if (!nextIsGame || redirectTimer) return;
+  // animate() calls applyPhase(DURATION) on every frame after finish(),
+  // which would overwrite the hand-off label — flag it so applyPhase
+  // keeps 'Starting the game…' until the redirect fires. Standalone
+  // behaviour is untouched: the flag is only ever set on ?next=game.
+  state.handingToGame = true;
+  redirectTimer = setTimeout(() => { location.href = '/game/?play=1'; }, 1500);
+}
+// Rewrite Continue immediately, so even the no-WebGL fallback path goes
+// to the game (the fallback shows the end card with this link).
+if (nextIsGame && els.continueBtn) els.continueBtn.href = '/game/?play=1';
+
+// ---------------------------------------------------------------------------
 // Returning-player behaviour
 // If BOTH intros were seen before, offer a one-tap resume straight to /city/.
+// Suppressed with ?next=game: the cinematic always plays on PLAY arrival.
 // ---------------------------------------------------------------------------
 let seenBoth = false;
 try {
@@ -53,7 +75,7 @@ try {
     localStorage.getItem('jc-seen-game-opener')
   );
 } catch (e) { /* storage unavailable: just play the intro */ }
-if (seenBoth && els.resumeCard) els.resumeCard.hidden = false;
+if (seenBoth && !nextIsGame && els.resumeCard) els.resumeCard.hidden = false;
 
 function markSeen() {
   try { localStorage.setItem('jc-seen-game-opener', '1'); } catch (e) { /* ignore */ }
@@ -552,6 +574,9 @@ function applyPhase(t) {
   ];
   let label = phases[0][1];
   for (const [at, text] of phases) if (t >= at) label = text;
+  // JC-P3-03: keep the hand-off label while the game redirect is pending
+  // (applyPhase runs every frame, even after finish()).
+  if (state.handingToGame) label = 'Starting the game\u2026';
   els.phase.textContent = label;
   els.progress.style.width = `${Math.round(k * 100)}%`;
   els.progressText.textContent = `${Math.round(k * 100)}%`;
@@ -687,19 +712,30 @@ function finish(skipped) {
   state.running = false;
   markSeen();
   applyPhase(DURATION);
+  // JC-P3-03: PLAY arrival always hands back to the game — arm the redirect
+  // BEFORE the resume-card early return, so it fires even if the resume
+  // card were somehow visible.
+  armGameRedirect();
   // If the resume card is up, it owns the screen — don't stack the end card.
   if (els.resumeCard && !els.resumeCard.hidden) {
-    els.phase.textContent = 'Jerica\u2019s City at sunrise — welcome back';
+    els.phase.textContent = nextIsGame
+      ? 'Starting the game\u2026'
+      : 'Jerica\u2019s City at sunrise — welcome back';
     return;
   }
   els.phase.textContent = skipped
     ? 'Intro skipped — Jerica\u2019s City is waiting'
     : 'Good morning, Jerica\u2019s City — the tower shines, the streets are moving';
+  if (nextIsGame) els.phase.textContent = 'Starting the game\u2026';
   els.endCard.hidden = false;
   els.continueBtn.focus();
 }
 
 function startSequence() {
+  // JC-P3-03: "Watch it again" replay must not be cut off by a pending
+  // game redirect armed by a previous finish().
+  if (redirectTimer) { clearTimeout(redirectTimer); redirectTimer = 0; }
+  state.handingToGame = false;
   // ROUND-3 FIX (JC-P2-12): full restart reset. The old version reset
   // t/ended/running but not the frame clock, not the resume card, and never
   // guaranteed the rAF loop was still alive — and the end-card "Watch it

@@ -12,10 +12,10 @@
 <body>
   <!--
     JERICA'S CITY V12 — Website Opener
-    Cinematic black screen first; 3D starts lazily after first paint.
+    Flyover auto-plays muted on load (JC-P3-03); 3D starts after first paint.
     Music: ONLY the CC0 jazz loop already on the live site
     ("Jazz Improvisation" by Alex McCulloch, /audio/jazz-loop.mp3),
-    and ONLY after the visitor presses Begin / unmutes. Default: silent.
+    and ONLY after the visitor unmutes. Default: silent.
     NOTE: this opener is a NEW front door. The live single-page aquarium
     (aqua.js / buddy.js "Chunk") is preserved, not deleted.
   -->
@@ -107,7 +107,7 @@
        only after a user gesture. If the file is missing, music stays off. -->
   <audio id="music" loop preload="none" src="/audio/jazz-loop.mp3"></audio>
 
-  <!-- ?v=3 cache-bust (JC-P2-12): camera-tracked title signs + auto-fit sign textures (round-2 fix was the wrong mechanism). -->
-<script type="module" src="/assets/jerica/opener.js?v=3"></script>
+  <!-- ?v=4 cache-bust (JC-P3-03): flyover auto-plays muted on load, no Begin gate. -->
+<script type="module" src="/assets/jerica/opener.js?v=4"></script>
 </body>
 </html>
