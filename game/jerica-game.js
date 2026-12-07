@@ -4,12 +4,14 @@
    Boot pattern follows Jadon's proven entry (city/classic.html + city-page.js):
    this module boots on import (side effect), the page controller
    (game-page.js) dynamically imports it after the player presses PLAY.
-   Engine reuse: three r160 via import map, createInput from
+   Engine reuse: three r160 via absolute-path import (JC-P3-02: the
+   site CSP in _headers blocks inline import maps, so no import map
+   is used anywhere on the game page), createInput from
    lib/jadon/jadon-input.js, buildPerson/collectPivots from
    lib/jadon/jadon-characters.js. Everything else is written for Jerica.
    No audio in this slice (JC-P2-09: jazz-loop.mp3 not in repo). No
    dependencies on the game-opener. Save key: jericas-city-save-v1. */
-import * as THREE from 'three';
+import * as THREE from '/lib/three.module.min.js';
 import { createInput } from '/lib/jadon/jadon-input.js';
 import { buildPerson } from '/lib/jadon/jadon-characters.js';
 
@@ -24,7 +26,7 @@ export var JERICA_SPEC = {
 };
 
 export var SAVE_KEY = 'jericas-city-save-v1';
-export var VERSION = 1; /* bump with every ?v= change on the game files */
+export var VERSION = 2; /* bump with every ?v= change on the game files */
 
 /* ---------------- world layout (pure data, Node-testable) ---------------- */
 export var WORLD = {

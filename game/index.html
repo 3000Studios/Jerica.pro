@@ -11,9 +11,9 @@
 <link rel="stylesheet" href="/assets/jerica/site.css">
 <!-- ?v=1 cache-bust (JC-P2-11 lesson): bump on every change -->
 <link rel="stylesheet" href="/game/game.css?v=1">
-<script type="importmap">
-{ "imports": { "three": "/lib/three.module.min.js", "three/addons/": "/lib/addons/" } }
-</script>
+<!-- JC-P3-02: no inline import map — the site CSP (script-src 'self',
+     no 'unsafe-inline') blocks it, so the game imports three by absolute
+     path '/lib/three.module.min.js' like game-opener.js and opener.js. -->
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to content</a>
@@ -97,7 +97,7 @@
 <a href="/city/">City Hub</a>
 </nav></div></footer>
 <script src="/assets/jerica/site.js" defer></script>
-<!-- ?v=1 cache-bust (JC-P2-11 lesson): bump on every change -->
-<script type="module" src="/game/game-page.js?v=1"></script>
+<!-- ?v=2 cache-bust (JC-P2-11 lesson): bump on every change -->
+<script type="module" src="/game/game-page.js?v=2"></script>
 </body>
 </html>

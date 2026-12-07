@@ -35,7 +35,7 @@ function start() {
     }
   } catch (e) { /* fullscreen is optional */ }
   /* Cache discipline (JC-P2-11 lesson): versioned URL, bump ?v= on change. */
-  import('/game/jerica-game.js?v=1').catch(showImportError);
+  import('/game/jerica-game.js?v=2').catch(showImportError);
 }
 
 function exitGame() {
