@@ -37,9 +37,8 @@
 
     <div class="bottombar">
       <p class="honest-note">
-        <strong>What this is:</strong> a sunrise tour of the city. The full playable city
-        arrives in Phase 3 — <strong>Continue to the City</strong> takes you to the city hub,
-        which is open today. The bridge marked &ldquo;To Jadon&rsquo;s City&rdquo; is a view for now:
+        <strong>What this is:</strong> a sunrise tour of the city. The first playable slice is open — <strong>Play the City</strong> takes you to Diamond Downtown,
+        where you walk the streets as Jerica. The bridge marked &ldquo;To Jadon&rsquo;s City&rdquo; is a view for now:
         cross-city travel is <strong>not built yet</strong>.
       </p>
       <div class="progress-wrap">
@@ -58,10 +57,10 @@
   <section class="card" id="end-card" hidden aria-labelledby="end-title">
     <h2 id="end-title">Jerica&rsquo;s City is awake ☀️</h2>
     <p>The sun is up, the shops are lit, the Turbo Jeep is doing laps, and Jerica Tower
-      is shining over the plaza. The full playable city arrives in Phase 3 — the city hub
-      is open today.</p>
+      is shining over the plaza. The first playable slice is open — walk Diamond Downtown
+      and find the Crystal Café.</p>
     <div class="row">
-      <a class="btn primary" id="continue-btn" href="/city/">Continue to the City →</a>
+      <a class="btn primary" id="continue-btn" href="/game/">Play the City →</a>
       <button type="button" class="btn ghost" id="replay-btn-2">↻ Watch it again</button>
     </div>
     <p class="fineprint">Bridge note: &ldquo;To Jadon&rsquo;s City&rdquo; is a view today — cross-city travel is not built yet.</p>
@@ -70,9 +69,9 @@
   <!-- Resume card: only shown when BOTH intros were already seen. -->
   <section class="card" id="resume-card" hidden aria-labelledby="resume-title">
     <h2 id="resume-title">Welcome back 👋</h2>
-    <p>You&rsquo;ve seen both intros already — jump straight to the city hub.</p>
+    <p>You&rsquo;ve seen both intros already — jump straight into the game.</p>
     <div class="row">
-      <a class="btn primary" id="resume-go" href="/city/">Resume — skip intros →</a>
+      <a class="btn primary" id="resume-go" href="/game/">Resume — play the City →</a>
       <button type="button" class="btn ghost" id="resume-watch">Watch the intro again</button>
     </div>
   </section>
@@ -94,10 +93,13 @@
       if (card) card.hidden = false;
     }
   }, 6000);
-  // Second Replay button in the end card: if the module is live, delegate to
+  // Second Replay button in the end card: ROUND-3 FIX (JC-P2-12) — prefer the
+  // module's direct restart entry point; fall back to delegating a click to
   // the main Replay control; if 3D failed, reload for a fresh attempt.
   document.getElementById('replay-btn-2').addEventListener('click', function () {
-    if (window.__gameOpenerReady) {
+    if (typeof window.__gameOpenerRestart === 'function') {
+      window.__gameOpenerRestart();
+    } else if (window.__gameOpenerReady) {
       var r = document.getElementById('replay-btn');
       if (r) r.click();
     } else {
@@ -105,7 +107,8 @@
     }
   });
 </script>
-<!-- ?v=2 cache-bust (JC-P2-11): browsers cached the pre-fix game-opener.js for 4h (max-age=14400); the v1 URL kept serving the old file that throws before render. New URL forces the fixed copy. -->
-<script type="module" src="/assets/jerica/game-opener.js?v=2"></script>
+<!-- MERGED 2026-12-06 18:05 EST (research): round-3 base (?v=3 sun/traffic/restart fixes) + Phase-3 hand-off (Continue/Resume -> /game/, slice-open copy). Use this file INSTEAD of stage-p3/push/game-opener.html (?v=2) in Phase-3 batch b, or the ?v=2 copy will overwrite the round-3 fixes. -->
+<!-- ?v=3 cache-bust (JC-P2-12): round-3 sun/traffic/restart fixes — browsers cache .js for 4h (max-age=14400); the v2 URL would keep serving the old file. -->
+<script type="module" src="/assets/jerica/game-opener.js?v=3"></script>
 </body>
 </html>

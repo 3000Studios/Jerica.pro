@@ -1,9 +1,8 @@
 # District 1 — Diamond Downtown
 
-**Status: STUB — NOT YET PLAYABLE**
+**Status: PLAYABLE SLICE (JC-P3-01, 2026-12-06)** — live at `/game/`: Jerica on foot, third-person camera, streets, skyline, and the Crystal Café interior. Districts 2–12 still planned.
 
-District 1 of Jerica's City (V12). This document is a design stub only: no geometry,
-no buildings, no missions and no playable content exist for this district yet.
+District 1 of Jerica's City (V12). First playable slice live 2026-12-06: procedural terrain, plaza and streets, 9 exterior buildings + Jerica Tower, and one enterable interior (the Crystal Café). No missions, shops, vehicles or multiplayer yet.
 
 ## Planned contents (per the V12 spec)
 
