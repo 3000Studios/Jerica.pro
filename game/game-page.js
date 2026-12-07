@@ -37,8 +37,9 @@ function start() {
     }
   } catch (e) { /* fullscreen is optional */ }
   /* Cache discipline (JC-P2-11 lesson): versioned URL, bump ?v= on change.
-     ?v=3 (JC-P3-03): jump status line + café approach signs / door glow. */
-  import('/game/jerica-game.js?v=3').catch(showImportError);
+     ?v=4 (JC-P3-04): visual polish — de-blockified skyline, skins,
+     media slots, cafe signs unburied + beam, sprint pill fix. */
+  import('/game/jerica-game.js?v=4').catch(showImportError);
 }
 
 function exitGame() {

@@ -10,7 +10,16 @@
    lib/jadon/jadon-input.js, buildPerson/collectPivots from
    lib/jadon/jadon-characters.js. Everything else is written for Jerica.
    No audio in this slice (JC-P2-09: jazz-loop.mp3 not in repo). No
-   dependencies on the game-opener. Save key: jericas-city-save-v1. */
+   dependencies on the game-opener. Save key: jericas-city-save-v1.
+   V4 (JC-P3-04 visual polish): de-blockified silhouettes (setbacks,
+   parapets, awnings, trim), rich procedural skins everywhere, MEDIA_SLOTS
+   for real photos/video. Collision model UNTOUCHED — every visual
+   setback sits inside its collider footprint, the cafe door gap is
+   exactly as it was. Play-test #3 fixes folded in: cafe signs moved
+   proud of the filler slab (north/west were buried inside it) + pink
+   light beam and crossed floating signs so the cafe reads from across
+   the plaza; sprint pill now derives from actual speed + held intent;
+   help copy states the click-once-to-capture mouse rule plainly. */
 import * as THREE from '/lib/three.module.min.js';
 import { createInput } from '/lib/jadon/jadon-input.js';
 import { buildPerson } from '/lib/jadon/jadon-characters.js';
@@ -26,24 +35,109 @@ export var JERICA_SPEC = {
 };
 
 export var SAVE_KEY = 'jericas-city-save-v1';
-export var VERSION = 3; /* bump with every ?v= change on the game files */
+export var VERSION = 4; /* bump with every ?v= change on the game files */
+
+/* ---------------- media slots (JC-P3-04) ----------------
+   ONE config the media agent fills in. Empty string = procedural
+   canvas texture (the fallback). A filled URL loads as a THREE.Texture
+   and replaces the fallback on that material when it arrives; a failed
+   load keeps the fallback. No external URL is hardcoded here.
+   Video URLs (cafeTv, plazaScreen) are wired by the coordinator as
+   THREE.VideoTexture on the same materials — the image loader below
+   only handles stills. */
+/* Media slots are filled with real free-license photos/videos hosted on
+   the Boss's Cloudflare R2 bucket jerica-media (public domain
+   pub-a386373fe53b4932b1913f8c5425cabc.r2.dev; bucket has a CORS rule
+   allowing jerica.pro / www.jerica.pro / jerica-pro.pages.dev).
+   All 19 assets are Pixabay License — see MEDIA-SOURCES.md.
+   18 of 19 are wired here; screen-neon-street.mp4 is held as a spare for
+   a future screen. cafeInterior stays procedural pink tile on purpose
+   (no photo fits a floor). */
+var R2 = 'https://pub-a386373fe53b4932b1913f8c5425cabc.r2.dev/';
+export var MEDIA_SLOTS = {
+  facadeTower: R2 + 'facade-purple-tower.jpg',
+  facadePink: R2 + 'facade-pink-storefront.jpg',
+  facadeBakery: R2 + 'facade-bakery.jpg',
+  facadeBoutique: R2 + 'facade-boutique.jpg',
+  facadeArcade: R2 + 'facade-arcade-neon.jpg',
+  facadeHotel: R2 + 'facade-hotel.jpg',
+  facadeStudio: R2 + 'facade-studio.jpg',
+  street: R2 + 'ground-asphalt.jpg',
+  sidewalk: R2 + 'ground-sidewalk.jpg',
+  plaza: R2 + 'ground-plaza.jpg',
+  grass: R2 + 'ground-grass.jpg',
+  cafeInterior: '',
+  cafeArt: R2 + 'cafe-wall-art.jpg',
+  cafeMenu: R2 + 'cafe-chalkboard.jpg',
+  billboard: R2 + 'billboard-skyline-dusk.jpg',
+  billboard2: R2 + 'billboard-crystal.jpg',
+  billboard3: R2 + 'billboard-cartoon-city.png',
+  cafeTv: R2 + 'cafe-tv-coffee.mp4',
+  plazaScreen: R2 + 'screen-city-timelapse.mp4'
+};
+
+/* Attach a media slot to a material that already carries the procedural
+   fallback as its map. No-op when the slot is empty or the environment
+   has no Image (Node harness). Never throws — the fallback always stays. */
+function withMedia(material, slotKey, repeat) {
+  var url = MEDIA_SLOTS[slotKey];
+  if (!url || typeof Image === 'undefined') return material;
+  try {
+    new THREE.TextureLoader().load(url, function (tex) {
+      tex.colorSpace = THREE.SRGBColorSpace;
+      if (repeat) { tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(repeat[0], repeat[1]); }
+      material.map = tex;
+      material.needsUpdate = true;
+    }, undefined, function () { /* load failed — keep the procedural fallback */ });
+  } catch (e) { /* keep the fallback */ }
+  return material;
+}
+
+/* Video slots (cafeTv, plazaScreen): same idea as withMedia, but the URL
+   is an .mp4 loop played as a THREE.VideoTexture. Muted + loop +
+   playsInline so browsers allow autoplay; swaps the map in only once the
+   video can play, so a blocked/failed video keeps the procedural
+   fallback. No-op in Node (no real video element in the harness stub). */
+function withVideo(material, slotKey) {
+  var url = MEDIA_SLOTS[slotKey];
+  if (!url || typeof document === 'undefined' || !document.createElement) return material;
+  try {
+    var video = document.createElement('video');
+    if (!video || typeof video.play !== 'function') return material;
+    video.muted = true; video.loop = true; video.playsInline = true;
+    video.preload = 'auto'; video.crossOrigin = 'anonymous';
+    video.src = url;
+    var tex = new THREE.VideoTexture(video);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    var swapped = false;
+    video.addEventListener('canplay', function () {
+      if (swapped) return; swapped = true;
+      material.map = tex; material.needsUpdate = true;
+    });
+    var p = video.play();
+    if (p && typeof p.catch === 'function') p.catch(function () { /* autoplay blocked — fallback stays */ });
+  } catch (e) { /* keep the fallback */ }
+  return material;
+}
 
 /* ---------------- world layout (pure data, Node-testable) ---------------- */
 export var WORLD = {
   half: 100,            /* playable clamp |x|,|z| <= 100 */
   spawn: { x: 0, z: 24, yaw: Math.PI }, /* facing north (-Z), tower ahead */
   cafe: { minX: 12, maxX: 28, minZ: 14, maxZ: 26, doorX: 20, doorZ: 14, doorHalf: 1.1 },
-  /* solid exterior-only buildings: x, z, w, d, h, color, sign */
+  /* solid exterior-only buildings: x, z, w, d, h, color, sign, style
+     (style picks the procedural facade skin; footprints/heights are the
+     collision model and must not change) */
   buildings: [
-    { x: 0, z: -34, w: 26, d: 16, h: 58, color: '#ff7fd4', sign: 'JERICA TOWER', tower: true },
-    { x: -24, z: -20, w: 16, d: 14, h: 26, color: '#b78cff', sign: 'DIAMOND' },
-    { x: -26, z: 14, w: 14, d: 12, h: 12, color: '#ff9ecf', sign: 'BOUTIQUE' },
-    { x: 28, z: -18, w: 14, d: 14, h: 18, color: '#7fd4ff', sign: 'CRYSTAL' },
-    { x: -28, z: -40, w: 14, d: 12, h: 22, color: '#c9a0ff', sign: 'PLAZA' },
-    { x: -28, z: 26, w: 16, d: 12, h: 14, color: '#ff8fb0', sign: 'BAKERY' },
-    { x: 36, z: 2, w: 12, d: 16, h: 20, color: '#9fd4ff', sign: 'ARCADE' },
-    { x: -38, z: -4, w: 12, d: 14, h: 16, color: '#ffb3d9', sign: 'STUDIO' },
-    { x: 30, z: -38, w: 14, d: 12, h: 24, color: '#d4a0ff', sign: 'HOTEL' }
+    { x: 0, z: -34, w: 26, d: 16, h: 58, color: '#ff7fd4', sign: 'JERICA TOWER', tower: true, style: 'glass' },
+    { x: -24, z: -20, w: 16, d: 14, h: 26, color: '#b78cff', sign: 'DIAMOND', style: 'glass' },
+    { x: -26, z: 14, w: 14, d: 12, h: 12, color: '#ff9ecf', sign: 'BOUTIQUE', style: 'brick' },
+    { x: 28, z: -18, w: 14, d: 14, h: 18, color: '#7fd4ff', sign: 'CRYSTAL', style: 'glass' },
+    { x: -28, z: -40, w: 14, d: 12, h: 22, color: '#c9a0ff', sign: 'PLAZA', style: 'stone' },
+    { x: -28, z: 26, w: 16, d: 12, h: 14, color: '#ff8fb0', sign: 'BAKERY', style: 'brick' },
+    { x: 36, z: 2, w: 12, d: 16, h: 20, color: '#9fd4ff', sign: 'ARCADE', style: 'stucco' },
+    { x: -38, z: -4, w: 12, d: 14, h: 16, color: '#ffb3d9', sign: 'STUDIO', style: 'wood' },
+    { x: 30, z: -38, w: 14, d: 12, h: 24, color: '#d4a0ff', sign: 'HOTEL', style: 'stone' }
   ]
 };
 
@@ -135,22 +229,442 @@ export function cameraDesired(target, yaw, pitch, dist) {
   };
 }
 
-/* ---------------- procedural textures (canvas, no files) ---------------- */
-function windowTexture(base, lit) {
-  var cv = document.createElement('canvas'); cv.width = 128; cv.height = 256;
-  var g = cv.getContext('2d');
-  g.fillStyle = base; g.fillRect(0, 0, 128, 256);
-  var rows = 12, cols = 6, i, j;
-  for (i = 0; i < rows; i++) {
-    for (j = 0; j < cols; j++) {
-      var on = ((i * 7 + j * 13) % 10) < 4;
-      g.fillStyle = on ? lit : 'rgba(20,16,40,0.85)';
-      g.fillRect(8 + j * 20, 10 + i * 20, 13, 12);
-    }
-  }
+/* ---------------- procedural textures (canvas, no files) ----------------
+   NOTE: every texture here draws with fillRect / clearRect / fillText /
+   createLinearGradient only — the Node harness stubs the canvas 2d
+   context with exactly those methods, so no arc/beginPath/rotate calls.
+   Deterministic mulberry32 keeps speckles stable between loads. */
+function mulberry32(seed) {
+  var a = seed >>> 0;
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    var t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function canvasTex(w, h, draw, rx, ry) {
+  var cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  draw(cv.getContext('2d'), w, h);
   var tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
+  if (rx) { tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(rx, ry); }
   return tex;
+}
+
+/* shade a hex colour by k (0..1 darker, >1 lighter) */
+function shadeHex(hex, k) {
+  var n = parseInt(hex.slice(1), 16);
+  var r = Math.min(255, Math.max(0, Math.round(((n >> 16) & 255) * k)));
+  var g = Math.min(255, Math.max(0, Math.round(((n >> 8) & 255) * k)));
+  var b = Math.min(255, Math.max(0, Math.round((n & 255) * k)));
+  return 'rgb(' + r + ',' + g + ',' + b + ')';
+}
+
+function windowTexture(base, lit) {
+  return canvasTex(128, 256, function (g) {
+    g.fillStyle = base; g.fillRect(0, 0, 128, 256);
+    var rows = 12, cols = 6, i, j;
+    for (i = 0; i < rows; i++) {
+      for (j = 0; j < cols; j++) {
+        var on = ((i * 7 + j * 13) % 10) < 4;
+        g.fillStyle = on ? lit : 'rgba(20,16,40,0.85)';
+        g.fillRect(8 + j * 20, 10 + i * 20, 13, 12);
+      }
+    }
+  });
+}
+
+/* Facade skins, one per building style. Windows are drawn into the skin
+   so the whole face reads at a glance; repeat is set by the caller. */
+function facadeTexture(style, base) {
+  var dark = shadeHex(base, 0.55), light = shadeHex(base, 1.25);
+  var lit = '#ffd9a0';
+  if (style === 'brick') {
+    return canvasTex(256, 256, function (g) {
+      var rng = mulberry32(11);
+      g.fillStyle = shadeHex(base, 0.8); g.fillRect(0, 0, 256, 256);
+      var row, col, y, x;
+      for (row = 0; row < 16; row++) {
+        y = row * 16;
+        for (col = -1; col < 9; col++) {
+          x = col * 32 + (row % 2 ? 16 : 0);
+          g.fillStyle = rng() < 0.5 ? base : shadeHex(base, rng() < 0.5 ? 0.9 : 1.1);
+          g.fillRect(x + 1, y + 1, 30, 14);
+        }
+      }
+      /* punched windows with sills, every other course band */
+      for (row = 0; row < 4; row++) {
+        for (col = 0; col < 4; col++) {
+          var on = ((row * 5 + col * 7) % 10) < 4;
+          g.fillStyle = on ? lit : 'rgba(24,18,44,0.9)';
+          g.fillRect(18 + col * 62, 22 + row * 62, 34, 40);
+          g.fillStyle = 'rgba(255,255,255,0.75)';
+          g.fillRect(16 + col * 62, 62 + row * 62, 38, 3);
+        }
+      }
+    });
+  }
+  if (style === 'glass') {
+    return canvasTex(256, 256, function (g) {
+      var grad = g.createLinearGradient(0, 0, 0, 256);
+      grad.addColorStop(0, light); grad.addColorStop(0.5, base); grad.addColorStop(1, dark);
+      g.fillStyle = grad; g.fillRect(0, 0, 256, 256);
+      var i, j;
+      for (i = 0; i < 8; i++) {
+        for (j = 0; j < 4; j++) {
+          var on = ((i * 3 + j * 11) % 10) < 5;
+          g.fillStyle = on ? 'rgba(255,240,200,0.9)' : 'rgba(16,24,52,0.55)';
+          g.fillRect(6 + j * 64, 6 + i * 32, 54, 24);
+          g.fillStyle = 'rgba(255,255,255,0.35)';
+          g.fillRect(6 + j * 64, 6 + i * 32, 54, 3);
+        }
+      }
+      /* mullions */
+      g.fillStyle = 'rgba(30,20,50,0.9)';
+      for (i = 0; i <= 4; i++) g.fillRect(i * 64 - 2, 0, 4, 256);
+      for (i = 0; i <= 8; i++) g.fillRect(0, i * 32 - 2, 256, 4);
+    });
+  }
+  if (style === 'stone') {
+    return canvasTex(256, 256, function (g) {
+      var rng = mulberry32(23);
+      g.fillStyle = shadeHex(base, 0.85); g.fillRect(0, 0, 256, 256);
+      var row, col;
+      for (row = 0; row < 6; row++) {
+        for (col = 0; col < 3; col++) {
+          var w = col === 2 ? 84 : 86, x = col * 86;
+          g.fillStyle = rng() < 0.5 ? base : shadeHex(base, rng() < 0.5 ? 0.92 : 1.08);
+          g.fillRect(x + 2, row * 43 + 2, w - 4, 39);
+          g.fillStyle = 'rgba(255,255,255,0.18)';
+          g.fillRect(x + 2, row * 43 + 2, w - 4, 3);
+        }
+      }
+      for (row = 0; row < 6; row++) {
+        for (col = 0; col < 4; col++) {
+          var on = ((row * 7 + col * 5) % 10) < 3;
+          g.fillStyle = on ? lit : 'rgba(24,18,44,0.85)';
+          g.fillRect(14 + col * 62, 10 + row * 43, 30, 24);
+        }
+      }
+    });
+  }
+  if (style === 'wood') {
+    return canvasTex(256, 256, function (g) {
+      var rng = mulberry32(37);
+      g.fillStyle = shadeHex(base, 0.7); g.fillRect(0, 0, 256, 256);
+      var i;
+      for (i = 0; i < 8; i++) {
+        g.fillStyle = rng() < 0.5 ? base : shadeHex(base, rng() < 0.5 ? 0.88 : 1.12);
+        g.fillRect(i * 32 + 1, 0, 30, 256);
+        g.fillStyle = 'rgba(60,30,20,0.5)';
+        g.fillRect(i * 32, 0, 2, 256);
+        var k;
+        for (k = 0; k < 5; k++) {
+          g.fillStyle = 'rgba(90,45,25,0.35)';
+          g.fillRect(i * 32 + 4 + rng() * 20, rng() * 256, 8 + rng() * 10, 2);
+        }
+      }
+      for (i = 0; i < 4; i++) {
+        var on = ((i * 7) % 10) < 4;
+        g.fillStyle = on ? lit : 'rgba(24,18,44,0.85)';
+        g.fillRect(20 + i * 62, 96, 34, 44);
+      }
+    });
+  }
+  /* stucco (default): soft plaster + speckle + a few windows */
+  return canvasTex(256, 256, function (g) {
+    var rng = mulberry32(51);
+    g.fillStyle = base; g.fillRect(0, 0, 256, 256);
+    var i;
+    for (i = 0; i < 700; i++) {
+      g.fillStyle = rng() < 0.5 ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.08)';
+      g.fillRect(rng() * 256, rng() * 256, 2, 2);
+    }
+    for (i = 0; i < 4; i++) {
+      for (var j = 0; j < 4; j++) {
+        var on = ((i * 5 + j * 9) % 10) < 4;
+        g.fillStyle = on ? lit : 'rgba(24,18,44,0.85)';
+        g.fillRect(16 + j * 62, 20 + i * 62, 36, 42);
+        g.fillStyle = shadeHex(base, 0.7);
+        g.fillRect(14 + j * 62, 62 + i * 62, 40, 4);
+      }
+    }
+  });
+}
+
+/* Plain plaster (no painted windows) — cafe exterior, interior trim */
+function plasterTexture(base) {
+  return canvasTex(256, 256, function (g) {
+    var rng = mulberry32(53);
+    g.fillStyle = base; g.fillRect(0, 0, 256, 256);
+    var i;
+    for (i = 0; i < 900; i++) {
+      g.fillStyle = rng() < 0.5 ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.08)';
+      g.fillRect(rng() * 256, rng() * 256, 2, 2);
+    }
+    g.fillStyle = shadeHex(base, 0.75);
+    g.fillRect(0, 0, 256, 6); g.fillRect(0, 250, 256, 6);
+  });
+}
+
+/* Pink/white striped awning cloth */
+function awningTexture(c1, c2) {
+  return canvasTex(128, 64, function (g) {
+    var i;
+    for (i = 0; i < 8; i++) { g.fillStyle = i % 2 ? c1 : c2; g.fillRect(i * 16, 0, 16, 64); }
+    g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(0, 56, 128, 8);
+  });
+}
+
+/* Ground skins */
+function grassTexture() {
+  return canvasTex(256, 256, function (g) {
+    var rng = mulberry32(7);
+    g.fillStyle = '#5da85f'; g.fillRect(0, 0, 256, 256);
+    var i, greens = ['#54a058', '#67b468', '#4c9450', '#74bd6a', '#5da85f'];
+    for (i = 0; i < 2600; i++) {
+      g.fillStyle = greens[(rng() * greens.length) | 0];
+      g.fillRect(rng() * 256, rng() * 256, 3, 3);
+    }
+    for (i = 0; i < 26; i++) { /* clover / flower dots */
+      g.fillStyle = rng() < 0.6 ? '#ff9ecf' : '#ffffff';
+      g.fillRect(rng() * 256, rng() * 256, 2, 2);
+    }
+  }, 60, 60);
+}
+
+function plazaTexture() {
+  return canvasTex(256, 256, function (g) {
+    var rng = mulberry32(19);
+    g.fillStyle = '#c9b8d6'; g.fillRect(0, 0, 256, 256);
+    var i, j;
+    for (i = 0; i < 4; i++) {
+      for (j = 0; j < 4; j++) {
+        var diamond = (i + j) % 2 === 0;
+        g.fillStyle = diamond ? '#dccdea' : '#bfa8d0';
+        g.fillRect(j * 64 + 2, i * 64 + 2, 60, 60);
+        g.fillStyle = diamond ? '#ff9ecf' : '#8a6ab0';
+        g.fillRect(j * 64 + 28, i * 64 + 28, 8, 8);
+      }
+    }
+    g.fillStyle = 'rgba(60,40,80,0.55)';
+    for (i = 0; i <= 4; i++) { g.fillRect(i * 64 - 1, 0, 2, 256); g.fillRect(0, i * 64 - 1, 256, 2); }
+    for (i = 0; i < 40; i++) { g.fillStyle = 'rgba(0,0,0,0.06)'; g.fillRect(rng() * 256, rng() * 256, 3, 2); }
+  }, 12, 12);
+}
+
+function sidewalkTexture(rx, ry) {
+  return canvasTex(256, 256, function (g) {
+    var rng = mulberry32(29);
+    g.fillStyle = '#b9a8cc'; g.fillRect(0, 0, 256, 256);
+    var i, j;
+    for (i = 0; i < 4; i++) {
+      for (j = 0; j < 4; j++) {
+        g.fillStyle = (i + j) % 2 ? '#b2a0c6' : '#c0b1d4';
+        g.fillRect(j * 64 + 2, i * 64 + 2, 60, 60);
+      }
+    }
+    g.fillStyle = 'rgba(60,40,80,0.6)';
+    for (i = 0; i <= 4; i++) { g.fillRect(i * 64 - 1, 0, 2, 256); g.fillRect(0, i * 64 - 1, 256, 2); }
+    for (i = 0; i < 60; i++) { g.fillStyle = 'rgba(0,0,0,0.07)'; g.fillRect(rng() * 256, rng() * 256, 3, 2); }
+  }, rx || 1, ry || 1);
+}
+
+function asphaltTexture(rx, ry) {
+  return canvasTex(256, 256, function (g) {
+    var rng = mulberry32(41);
+    g.fillStyle = '#2a2a38'; g.fillRect(0, 0, 256, 256);
+    var i;
+    for (i = 0; i < 1800; i++) {
+      g.fillStyle = rng() < 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.25)';
+      g.fillRect(rng() * 256, rng() * 256, 2, 2);
+    }
+    /* lane wear: two darker wheel tracks + faint centre sheen */
+    g.fillStyle = 'rgba(0,0,0,0.28)'; g.fillRect(52, 0, 44, 256); g.fillRect(160, 0, 44, 256);
+    g.fillStyle = 'rgba(255,255,255,0.05)'; g.fillRect(118, 0, 20, 256);
+    /* cracks */
+    for (i = 0; i < 8; i++) {
+      g.fillStyle = 'rgba(0,0,0,0.5)';
+      var x = rng() * 240, y = rng() * 240;
+      g.fillRect(x, y, 14 + rng() * 20, 2);
+      g.fillRect(x + 6, y + 2, 2, 10 + rng() * 14);
+    }
+  }, rx || 1, ry || 1);
+}
+
+/* Cafe interior */
+function cafeTileTexture() {
+  return canvasTex(256, 256, function (g) {
+    var i, j;
+    for (i = 0; i < 4; i++) {
+      for (j = 0; j < 4; j++) {
+        g.fillStyle = (i + j) % 2 ? '#ffd9f2' : '#fff0fa';
+        g.fillRect(j * 64, i * 64, 64, 64);
+        g.fillStyle = (i + j) % 2 ? '#ff9ecf' : '#ffc4e4';
+        g.fillRect(j * 64 + 28, i * 64 + 28, 8, 8);
+      }
+    }
+    g.fillStyle = '#b78cff';
+    for (i = 0; i <= 4; i++) { g.fillRect(i * 64 - 1, 0, 2, 256); g.fillRect(0, i * 64 - 1, 256, 2); }
+  }, 4, 3);
+}
+
+function wallPanelTexture() {
+  return canvasTex(256, 128, function (g) {
+    g.fillStyle = '#fff0fa'; g.fillRect(0, 0, 256, 128);
+    /* wainscot: wood lower half, cream upper, chair rail */
+    g.fillStyle = '#8a5a3a'; g.fillRect(0, 64, 256, 64);
+    g.fillStyle = '#6e4527'; g.fillRect(0, 64, 256, 4);
+    var i;
+    for (i = 0; i < 8; i++) { g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(i * 32 + 30, 70, 2, 54); }
+    g.fillStyle = '#ff9ecf'; g.fillRect(0, 58, 256, 6);
+    /* framed mini-posters up top */
+    for (i = 0; i < 3; i++) {
+      g.fillStyle = '#7b2fbe'; g.fillRect(14 + i * 82, 12, 54, 40);
+      g.fillStyle = '#ffd9f2'; g.fillRect(18 + i * 82, 16, 46, 32);
+      g.fillStyle = '#ff5da2'; g.fillRect(24 + i * 82, 26, 34, 4); g.fillRect(24 + i * 82, 34, 22, 4);
+    }
+  });
+}
+
+function marbleTexture() {
+  return canvasTex(256, 128, function (g) {
+    var rng = mulberry32(61);
+    g.fillStyle = '#f4f0fa'; g.fillRect(0, 0, 256, 128);
+    var i;
+    for (i = 0; i < 14; i++) {
+      g.fillStyle = 'rgba(123,47,190,0.28)';
+      var x = rng() * 256, y = rng() * 128;
+      g.fillRect(x, y, 30 + rng() * 60, 2);
+      g.fillRect(x + 10, y + 2, 2, 8 + rng() * 14);
+    }
+    for (i = 0; i < 10; i++) {
+      g.fillStyle = 'rgba(255,93,162,0.25)';
+      g.fillRect(rng() * 256, rng() * 128, 20 + rng() * 40, 2);
+    }
+  });
+}
+
+/* Faceted gem for the tower crystal */
+function crystalTexture() {
+  return canvasTex(128, 128, function (g) {
+    var rng = mulberry32(71);
+    var shades = ['#ff5da2', '#ff8fd0', '#ff2bd1', '#ffc4e4', '#e05aa8'];
+    var i, j;
+    for (i = 0; i < 8; i++) {
+      for (j = 0; j < 8; j++) {
+        g.fillStyle = shades[(rng() * shades.length) | 0];
+        g.fillRect(j * 16, i * 16, 16, 16);
+      }
+    }
+    g.fillStyle = 'rgba(255,255,255,0.5)';
+    g.fillRect(16, 16, 24, 6); g.fillRect(80, 64, 24, 6);
+  });
+}
+
+/* Screens + billboard (procedural fallbacks for the media slots) */
+function tvTexture() {
+  return canvasTex(256, 144, function (g) {
+    g.fillStyle = '#1a1030'; g.fillRect(0, 0, 256, 144);
+    g.fillStyle = '#ff5da2'; g.fillRect(0, 0, 256, 10);
+    g.fillStyle = '#ffffff'; g.font = '900 34px system-ui, sans-serif';
+    g.textAlign = 'center'; g.fillText('CRYSTAL CAFE', 128, 52);
+    g.font = '700 20px system-ui, sans-serif'; g.fillStyle = '#ffd9a0';
+    g.fillText('BUBBLE TEA · CAKE · LIVE MUSIC', 128, 86);
+    var cols = ['#ff5da2', '#7b2fbe', '#ffd21f', '#7fd4ff', '#5da85f'];
+    var i;
+    for (i = 0; i < 5; i++) { g.fillStyle = cols[i]; g.fillRect(28 + i * 42, 108, 34, 18); }
+  });
+}
+
+function plazaScreenTexture() {
+  return canvasTex(512, 256, function (g) {
+    var grad = g.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0, '#2a1a5e'); grad.addColorStop(0.6, '#7b2fbe'); grad.addColorStop(1, '#ff5da2');
+    g.fillStyle = grad; g.fillRect(0, 0, 512, 256);
+    g.fillStyle = '#ffffff'; g.font = '900 64px system-ui, sans-serif';
+    g.textAlign = 'center'; g.fillText('DIAMOND', 256, 96); g.fillText('DOWNTOWN', 256, 166);
+    g.font = '700 26px system-ui, sans-serif'; g.fillStyle = '#ffd9a0';
+    g.fillText('JERICA’S CITY · NOW PLAYING', 256, 214);
+    g.fillStyle = '#ffd21f'; g.fillRect(196, 28, 24, 24); g.fillRect(292, 28, 24, 24);
+  });
+}
+
+function billboardTexture() {
+  return canvasTex(512, 256, function (g) {
+    g.fillStyle = '#ff5da2'; g.fillRect(0, 0, 512, 256);
+    g.fillStyle = '#7b2fbe'; g.fillRect(0, 180, 512, 76);
+    g.fillStyle = '#ffffff'; g.font = '900 72px system-ui, sans-serif';
+    g.textAlign = 'center'; g.fillText('JERICA’S CITY', 256, 100);
+    g.font = '700 30px system-ui, sans-serif'; g.fillText('FREE TO PLAY · jerica.pro', 256, 150);
+    g.fillStyle = '#ffd21f'; g.font = '900 34px system-ui, sans-serif';
+    g.fillText('★ DISTRICT 1 IS OPEN ★', 256, 226);
+  });
+}
+
+/* Jerica skins (applied in boot() by cloning the shared character
+   materials — never by editing the shared cache). */
+function hoodieTexture() {
+  return canvasTex(128, 128, function (g) {
+    g.fillStyle = '#ff5da2'; g.fillRect(0, 0, 128, 128);
+    var i, j;
+    for (i = 0; i < 4; i++) {
+      for (j = 0; j < 4; j++) {
+        g.fillStyle = (i + j) % 2 ? 'rgba(255,255,255,0.85)' : 'rgba(255,210,31,0.9)';
+        var cx = 16 + j * 32, cy = 16 + i * 32;
+        g.fillRect(cx - 2, cy - 8, 4, 16); g.fillRect(cx - 8, cy - 2, 16, 4);
+      }
+    }
+    g.fillStyle = 'rgba(123,47,190,0.35)';
+    for (i = 0; i < 4; i++) g.fillRect(0, i * 32 + 30, 128, 2);
+  });
+}
+
+function skirtTexture() {
+  return canvasTex(128, 128, function (g) {
+    g.fillStyle = '#7b2fbe'; g.fillRect(0, 0, 128, 128);
+    var i;
+    for (i = 0; i < 8; i++) {
+      g.fillStyle = i % 2 ? '#9d4dff' : '#6a259e';
+      g.fillRect(i * 16, 0, 8, 128);
+    }
+    g.fillStyle = 'rgba(255,255,255,0.5)'; g.fillRect(0, 0, 128, 6); g.fillRect(0, 122, 128, 6);
+  });
+}
+
+function shoeTexture() {
+  return canvasTex(64, 64, function (g) {
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, 64, 64);
+    g.fillStyle = '#ff5da2'; g.fillRect(0, 44, 64, 10);
+    g.fillStyle = '#ffd21f'; g.fillRect(0, 54, 64, 4);
+  });
+}
+
+function hairTexture() {
+  return canvasTex(128, 128, function (g) {
+    g.fillStyle = '#ff5da2'; g.fillRect(0, 0, 128, 128);
+    var i;
+    for (i = 0; i < 10; i++) {
+      g.fillStyle = i % 2 ? 'rgba(255,143,208,0.8)' : 'rgba(255,43,209,0.55)';
+      g.fillRect(0, i * 13, 128, 5);
+    }
+  });
+}
+
+function skinTexture() {
+  return canvasTex(128, 128, function (g) {
+    var rng = mulberry32(83);
+    g.fillStyle = '#f1c27d'; g.fillRect(0, 0, 128, 128);
+    var i;
+    for (i = 0; i < 500; i++) {
+      g.fillStyle = rng() < 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(160,100,40,0.06)';
+      g.fillRect(rng() * 128, rng() * 128, 2, 2);
+    }
+    g.fillStyle = 'rgba(190,120,60,0.35)';
+    for (i = 0; i < 14; i++) g.fillRect(20 + rng() * 88, 60 + rng() * 40, 1, 1);
+  });
 }
 
 function signTexture(text, color) {
@@ -170,18 +684,30 @@ function signTexture(text, color) {
 }
 
 function skyTexture() {
-  var cv = document.createElement('canvas'); cv.width = 4; cv.height = 256;
-  var g = cv.getContext('2d');
-  var grad = g.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0, '#274b8f');
-  grad.addColorStop(0.45, '#7fa8e0');
-  grad.addColorStop(0.72, '#ffb3d9');
-  grad.addColorStop(0.85, '#ffd9f2');
-  grad.addColorStop(1, '#2a1a3a');
-  g.fillStyle = grad; g.fillRect(0, 0, 4, 256);
-  var tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  return canvasTex(256, 256, function (g) {
+    var grad = g.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0, '#274b8f');
+    grad.addColorStop(0.45, '#7fa8e0');
+    grad.addColorStop(0.72, '#ffb3d9');
+    grad.addColorStop(0.85, '#ffd9f2');
+    grad.addColorStop(1, '#2a1a3a');
+    g.fillStyle = grad; g.fillRect(0, 0, 256, 256);
+    /* stars up high */
+    var rng = mulberry32(97);
+    var i;
+    for (i = 0; i < 40; i++) {
+      g.fillStyle = 'rgba(255,255,255,' + (0.4 + rng() * 0.6).toFixed(2) + ')';
+      g.fillRect(rng() * 256, rng() * 70, 2, 2);
+    }
+    /* soft blocky sunset clouds */
+    for (i = 0; i < 9; i++) {
+      var cx = rng() * 256, cy = 120 + rng() * 90, w = 30 + rng() * 50;
+      g.fillStyle = 'rgba(255,217,242,0.35)';
+      g.fillRect(cx, cy, w, 8);
+      g.fillStyle = 'rgba(255,255,255,0.3)';
+      g.fillRect(cx + 8, cy - 6, w * 0.6, 7);
+    }
+  });
 }
 
 /* ---------------- district construction ---------------- */
@@ -201,18 +727,22 @@ export function buildDistrict() {
   );
   sky.name = 'sky'; group.add(sky);
 
-  /* ground: grass, plaza slab, streets, sidewalks */
-  var ground = new THREE.Mesh(new THREE.PlaneGeometry(480, 480), mat('#5da85f', 1));
+  /* ground: grass, plaza slab, streets, sidewalks — all skinned, all
+     wired to MEDIA_SLOTS (procedural canvas is the fallback) */
+  function groundMat(tex, slot, repeat) {
+    return withMedia(new THREE.MeshStandardMaterial({ map: tex, roughness: 1, metalness: 0 }), slot, repeat);
+  }
+  var ground = new THREE.Mesh(new THREE.PlaneGeometry(480, 480), groundMat(grassTexture(), 'grass', [60, 60]));
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; group.add(ground);
-  var plaza = new THREE.Mesh(new THREE.PlaneGeometry(96, 96), mat('#c9b8d6', 1));
+  var plaza = new THREE.Mesh(new THREE.PlaneGeometry(96, 96), groundMat(plazaTexture(), 'plaza', [12, 12]));
   plaza.rotation.x = -Math.PI / 2; plaza.position.y = 0.01; plaza.receiveShadow = true; group.add(plaza);
-  function strip(w, d, x, z, color, y) {
-    var m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat(color, 1));
+  function strip(w, d, x, z, material, y) {
+    var m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), material);
     m.rotation.x = -Math.PI / 2; m.position.set(x, y == null ? 0.02 : y, z); m.receiveShadow = true; group.add(m);
   }
-  strip(16, 220, 0, 0, '#b9a8cc', 0.015); /* sidewalks (lighter cross) */
-  strip(12, 220, 0, 0, '#2a2a38', 0.025); /* N-S street */
-  strip(220, 12, 0, 0, '#2a2a38', 0.026); /* E-W street */
+  strip(16, 220, 0, 0, groundMat(sidewalkTexture(2, 28), 'sidewalk', [2, 28]), 0.015); /* sidewalks (lighter cross) */
+  strip(12, 220, 0, 0, groundMat(asphaltTexture(2, 28), 'street', [2, 28]), 0.025); /* N-S street */
+  strip(220, 12, 0, 0, groundMat(asphaltTexture(28, 2), 'street', [28, 2]), 0.026); /* E-W street */
   /* pink dashed centre lines */
   var dashMat = mat('#ff5da2', 0.8);
   var i;
@@ -224,63 +754,222 @@ export function buildDistrict() {
     d2.rotation.x = -Math.PI / 2; d2.position.set(i, 0.03, 0); group.add(d2);
   }
 
-  /* solid buildings */
-  var winCache = {};
-  function winTex(base) {
-    if (!winCache[base]) winCache[base] = windowTexture(base, '#ffd9a0');
-    return winCache[base];
+  /* solid buildings — de-blockified (JC-P3-04). The main box keeps the
+     EXACT footprint/height from WORLD (the collision model). Everything
+     else is visual and sits INSIDE that footprint in plan: stacked
+     setbacks on the roof, parapet ring, cornice strip, awning over the
+     ground-floor front. Setbacks join solidMeshes (real silhouette);
+     thin proud trim/awnings stay out so they never snag the camera. */
+  var facadeCache = {};
+  function facadeMat(b) {
+    var rx = Math.max(1, Math.round(b.w / 8)), ry = Math.max(1, Math.round(b.h / 8));
+    var key = b.style + '|' + b.color + '|' + rx + 'x' + ry;
+    if (!facadeCache[key]) {
+      var tex = facadeTexture(b.style, b.color);
+      tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(rx, ry);
+      var m = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, metalness: 0.05 });
+      var FACADE_SLOTS = { 'JERICA TOWER': 'facadeTower', 'BAKERY': 'facadeBakery', 'BOUTIQUE': 'facadeBoutique', 'ARCADE': 'facadeArcade', 'HOTEL': 'facadeHotel', 'STUDIO': 'facadeStudio' };
+      if (FACADE_SLOTS[b.sign]) withMedia(m, FACADE_SLOTS[b.sign]);
+      facadeCache[key] = m;
+    }
+    return facadeCache[key];
   }
+  var trimMat = mat('#3a2a4a', 0.9);
+  var awnTexPink = awningTexture('#ff5da2', '#ffffff');
+  var awnTexBlue = awningTexture('#7fd4ff', '#ffffff');
   WORLD.buildings.forEach(function (b) {
     var geo = new THREE.BoxGeometry(b.w, b.h, b.d);
-    var m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
-      map: winTex(b.color), roughness: 0.85, metalness: 0.05
-    }));
+    var m = new THREE.Mesh(geo, facadeMat(b));
     m.position.set(b.x, b.h / 2, b.z);
     m.castShadow = true; m.receiveShadow = true;
     m.name = 'building-' + b.sign.toLowerCase().replace(/[^a-z]+/g, '-');
     group.add(m); solidMeshes.push(m);
+    /* cornice strip just under the roofline */
+    var cornice = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.3, 0.35, b.d + 0.3),
+      new THREE.MeshStandardMaterial({ color: shadeHex(b.color, 0.55), roughness: 0.8 }));
+    cornice.position.set(b.x, b.h - 0.35, b.z); group.add(cornice);
     /* roof cap */
-    var cap = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.6, 0.5, b.d + 0.6), mat('#3a2a4a', 0.9));
+    var cap = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.6, 0.5, b.d + 0.6), trimMat);
     cap.position.set(b.x, b.h + 0.25, b.z); group.add(cap);
+    if (b.tower) {
+      /* two-step crown, inside the tower footprint, crystal on top */
+      var crown1 = new THREE.Mesh(new THREE.BoxGeometry(b.w * 0.7, 2.0, b.d * 0.7), facadeMat(b));
+      crown1.position.set(b.x, b.h + 1.0, b.z); crown1.castShadow = true;
+      group.add(crown1); solidMeshes.push(crown1);
+      var crown2 = new THREE.Mesh(new THREE.BoxGeometry(b.w * 0.45, 1.6, b.d * 0.45), facadeMat(b));
+      crown2.position.set(b.x, b.h + 2.8, b.z); crown2.castShadow = true;
+      group.add(crown2); solidMeshes.push(crown2);
+      /* glowing crown ring between roof and crystal */
+      var ring = new THREE.Mesh(new THREE.TorusGeometry(5.5, 0.28, 8, 32),
+        new THREE.MeshStandardMaterial({ color: '#ff5da2', emissive: '#ff2bd1', emissiveIntensity: 1.2, roughness: 0.3 }));
+      ring.rotation.x = Math.PI / 2; ring.position.set(b.x, b.h + 3.8, b.z); group.add(ring);
+    } else {
+      /* setback: one shrinking storey on the roof, inside the footprint */
+      var set = new THREE.Mesh(new THREE.BoxGeometry(b.w * 0.62, 2.2, b.d * 0.62), facadeMat(b));
+      set.position.set(b.x, b.h + 1.1, b.z); set.castShadow = true;
+      group.add(set); solidMeshes.push(set);
+      /* parapet ring, inset from the roof edge */
+      var pw = b.w - 0.3, pd = b.d - 0.3, ph = 0.7;
+      [[0, -pd / 2, pw, 0.25], [0, pd / 2, pw, 0.25], [-pw / 2, 0, 0.25, pd], [pw / 2, 0, 0.25, pd]].forEach(function (s) {
+        var par = new THREE.Mesh(new THREE.BoxGeometry(s[2], ph, s[3]), trimMat);
+        par.position.set(b.x + s[0], b.h + 0.5 + ph / 2, b.z + s[1]); group.add(par);
+      });
+      /* glass curtain band at mid-height on glass buildings */
+      if (b.style === 'glass') {
+        var band = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.08, 0.3, b.d + 0.08),
+          new THREE.MeshStandardMaterial({ color: '#2a2a38', roughness: 0.4, metalness: 0.6 }));
+        band.position.set(b.x, b.h * 0.5, b.z); group.add(band);
+      }
+      /* striped awning over the plaza-facing ground floor */
+      var faceSouth = b.z < 0;
+      var faceZ = faceSouth ? b.z + b.d / 2 : b.z - b.d / 2;
+      var out = faceSouth ? 1 : -1;
+      var aw = new THREE.Mesh(new THREE.BoxGeometry(Math.min(b.w * 0.55, 9), 0.1, 1.5),
+        new THREE.MeshStandardMaterial({ map: b.color === '#7fd4ff' || b.color === '#9fd4ff' ? awnTexBlue : awnTexPink, roughness: 0.85 }));
+      aw.position.set(b.x, 3.4, faceZ + out * 0.7);
+      aw.rotation.x = out * 0.45; aw.castShadow = true; group.add(aw);
+      var valance = new THREE.Mesh(new THREE.BoxGeometry(Math.min(b.w * 0.55, 9), 0.35, 0.06),
+        new THREE.MeshStandardMaterial({ map: b.color === '#7fd4ff' || b.color === '#9fd4ff' ? awnTexBlue : awnTexPink, roughness: 0.85 }));
+      valance.position.set(b.x, 3.05, faceZ + out * 1.35); group.add(valance);
+    }
     /* neon sign on the plaza-facing side */
     var sign = new THREE.Mesh(
       new THREE.PlaneGeometry(Math.min(b.w * 0.9, 14), 2.6),
       new THREE.MeshBasicMaterial({ map: signTexture(b.sign, '#ff5da2'), transparent: true, fog: false })
     );
-    var faceZ = b.z + b.d / 2 + 0.15;
-    if (b.z < 0) faceZ = b.z + b.d / 2 + 0.15; else faceZ = b.z - b.d / 2 - 0.15;
-    sign.position.set(b.x, Math.min(b.h - 2.5, 9), faceZ);
+    var signZ = b.z + b.d / 2 + 0.15;
+    if (b.z < 0) signZ = b.z + b.d / 2 + 0.15; else signZ = b.z - b.d / 2 - 0.15;
+    sign.position.set(b.x, Math.min(b.h - 2.5, 9), signZ);
     if (b.z > 0) sign.rotation.y = Math.PI;
     group.add(sign);
     if (b.tower) {
       /* crystal topper on Jerica Tower */
       var cry = new THREE.Mesh(
         new THREE.OctahedronGeometry(4.5),
-        new THREE.MeshStandardMaterial({ color: '#ff5da2', emissive: '#ff2bd1', emissiveIntensity: 0.9, roughness: 0.15, metalness: 0.4 })
+        new THREE.MeshStandardMaterial({ map: crystalTexture(), color: '#ffffff', emissive: '#ff2bd1', emissiveIntensity: 0.9, roughness: 0.15, metalness: 0.4 })
       );
       cry.position.set(b.x, b.h + 5.5, b.z); cry.castShadow = true;
       cry.name = 'tower-crystal'; group.add(cry);
+      /* plaza LED screen on the tower's plaza (south) face, below the sign */
+      var scrFrame = new THREE.Mesh(new THREE.BoxGeometry(11.6, 6.1, 0.3), trimMat);
+      scrFrame.position.set(b.x, 4.5, b.z + b.d / 2 + 0.1); group.add(scrFrame);
+      var scrMat = withVideo(new THREE.MeshBasicMaterial({ map: plazaScreenTexture(), fog: false }), 'plazaScreen');
+      var scr = new THREE.Mesh(new THREE.PlaneGeometry(11, 5.5), scrMat);
+      scr.position.set(b.x, 4.5, b.z + b.d / 2 + 0.28); scr.name = 'plaza-screen'; group.add(scr);
     }
+    if (b.sign === 'ARCADE') {
+      /* billboard on the ARCADE west face (faces the plaza) */
+      var bbFrame = new THREE.Mesh(new THREE.BoxGeometry(0.3, 5.1, 9.6), trimMat);
+      bbFrame.position.set(b.x - b.w / 2 - 0.1, 13, b.z); group.add(bbFrame);
+      var bbMat = withMedia(new THREE.MeshBasicMaterial({ map: billboardTexture(), fog: false }), 'billboard');
+      var bb = new THREE.Mesh(new THREE.PlaneGeometry(9, 4.5), bbMat);
+      bb.position.set(b.x - b.w / 2 - 0.28, 13, b.z); bb.rotation.y = -Math.PI / 2;
+      bb.name = 'billboard'; group.add(bb);
+    }
+  });
+
+  /* JC-P3-04: two more real-photo posters on south faces (face the
+     plaza/spawn, above the signs). Visual only — not in solidMeshes,
+     never colliders. */
+  [['HOTEL', 'billboard2', 'poster-hotel'], ['PLAZA', 'billboard3', 'poster-plaza']].forEach(function (spec) {
+    var pb = null;
+    WORLD.buildings.forEach(function (b) { if (b.sign === spec[0]) pb = b; });
+    if (!pb) return;
+    var faceZ = pb.z + pb.d / 2;
+    var pFrame = new THREE.Mesh(new THREE.BoxGeometry(8.6, 4.6, 0.25), trimMat);
+    pFrame.position.set(pb.x, 13.5, faceZ + 0.12); group.add(pFrame);
+    var pMat = withMedia(new THREE.MeshBasicMaterial({ map: billboardTexture(), fog: false }), spec[1]);
+    var poster = new THREE.Mesh(new THREE.PlaneGeometry(8, 4), pMat);
+    poster.position.set(pb.x, 13.5, faceZ + 0.28); poster.name = spec[2]; group.add(poster);
   });
 
   buildCafe(group, solidMeshes);
 
-  /* lamps */
+  /* lamps: pole + curved-arm look (arm box) + shaded bulb */
+  var lampMetal = new THREE.MeshStandardMaterial({ color: '#2a2438', roughness: 0.45, metalness: 0.6 });
+  var lampGlass = new THREE.MeshStandardMaterial({ color: '#ffd9f2', emissive: '#ff9ecf', emissiveIntensity: 1.4 });
   [[-9, -12], [9, -12], [-9, 12], [9, 12], [-9, 30], [9, 30]].forEach(function (p) {
-    var pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 5, 8), mat('#3a2a4a', 0.6));
+    var pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 5, 8), lampMetal);
     pole.position.set(p[0], 2.5, p[1]); pole.castShadow = true; group.add(pole);
-    var bulb = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8),
-      new THREE.MeshStandardMaterial({ color: '#ffd9f2', emissive: '#ff9ecf', emissiveIntensity: 1.4 }));
-    bulb.position.set(p[0], 5.15, p[1]); group.add(bulb);
+    var collar = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.18, 8), trimMat);
+    collar.position.set(p[0], 1.2, p[1]); group.add(collar);
+    var arm = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.9), lampMetal);
+    arm.position.set(p[0], 5.0, p[1] + (p[1] > 0 ? -0.4 : 0.4)); group.add(arm);
+    var shade = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.35, 10, 1, true),
+      new THREE.MeshStandardMaterial({ color: '#7b2fbe', roughness: 0.5, metalness: 0.3, side: THREE.DoubleSide }));
+    shade.position.set(p[0], 4.95, p[1] + (p[1] > 0 ? -0.8 : 0.8)); group.add(shade);
+    var bulb = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 8), lampGlass);
+    bulb.position.set(p[0], 4.8, p[1] + (p[1] > 0 ? -0.8 : 0.8)); group.add(bulb);
   });
-  /* benches */
+  /* benches: real slats + iron legs (same spots + colliders as before) */
+  var benchWood = new THREE.MeshStandardMaterial({ map: (function () {
+    return canvasTex(128, 64, function (g) {
+      var rng = mulberry32(113);
+      g.fillStyle = '#8a5a3a'; g.fillRect(0, 0, 128, 64);
+      var i;
+      for (i = 0; i < 8; i++) { g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(0, i * 8, 128, 1); }
+      for (i = 0; i < 20; i++) { g.fillStyle = 'rgba(60,30,15,0.3)'; g.fillRect(rng() * 128, rng() * 64, 10 + rng() * 16, 1); }
+    });
+  })(), roughness: 0.8 });
   [[-4, -9], [4, -9], [-4, 9], [4, 9]].forEach(function (p) {
     var bench = new THREE.Group();
-    var seat = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.12, 0.7), mat('#8a5a3a', 0.8));
-    seat.position.y = 0.45; seat.castShadow = true; bench.add(seat);
-    var back = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.7, 0.1), mat('#8a5a3a', 0.8));
-    back.position.set(0, 0.85, -0.3); bench.add(back);
+    var i;
+    for (i = 0; i < 3; i++) { /* seat slats */
+      var slat = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.05, 0.2), benchWood);
+      slat.position.set(0, 0.45, -0.24 + i * 0.24); slat.castShadow = true; bench.add(slat);
+    }
+    for (i = 0; i < 2; i++) { /* back slats */
+      var bslat = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.14, 0.05), benchWood);
+      bslat.position.set(0, 0.72 + i * 0.22, -0.34); bslat.rotation.x = -0.15; bench.add(bslat);
+    }
+    [-0.75, 0.75].forEach(function (x) { /* iron legs */
+      var leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.45, 0.6), lampMetal);
+      leg.position.set(x, 0.22, 0); bench.add(leg);
+    });
     bench.position.set(p[0], 0, p[1]); group.add(bench);
+  });
+  /* planters: stone box + soil + shrub balls (plaza corners, off the paths) */
+  var planterStone = new THREE.MeshStandardMaterial({ map: plasterTexture('#9a8ab0'), roughness: 0.95 });
+  var shrubMat = new THREE.MeshStandardMaterial({ color: '#3f8f4f', roughness: 1 });
+  var shrubMat2 = new THREE.MeshStandardMaterial({ color: '#5da85f', roughness: 1 });
+  [[-16, 20], [16, 20], [-16, -20], [16, -20]].forEach(function (p) {
+    var box = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.55, 1.4), planterStone);
+    box.position.set(p[0], 0.28, p[1]); box.castShadow = true; group.add(box);
+    var soil = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.08, 1.2), mat('#3a2418', 1));
+    soil.position.set(p[0], 0.56, p[1]); group.add(soil);
+    [[0, 0.85, 0, 0.42, shrubMat], [-0.35, 0.7, 0.2, 0.3, shrubMat2], [0.35, 0.72, -0.2, 0.32, shrubMat]].forEach(function (s) {
+      var shrub = new THREE.Mesh(new THREE.IcosahedronGeometry(s[3], 1), s[4]);
+      shrub.position.set(p[0] + s[0], s[1], p[1] + s[2]); shrub.castShadow = true; group.add(shrub);
+    });
+    var bloom = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6),
+      new THREE.MeshStandardMaterial({ color: '#ff5da2', emissive: '#ff5da2', emissiveIntensity: 0.5 }));
+    bloom.position.set(p[0] + 0.2, 1.25, p[1] + 0.1); group.add(bloom);
+  });
+  /* fire hydrant by the street corner */
+  (function () {
+    var red = new THREE.MeshStandardMaterial({ color: '#d21f3c', roughness: 0.5, metalness: 0.25 });
+    var hx = 6.8, hz = -6.8;
+    var body = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.75, 10), red);
+    body.position.set(hx, 0.42, hz); body.castShadow = true; group.add(body);
+    var dome = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 6), red);
+    dome.position.set(hx, 0.82, hz); dome.scale.y = 0.7; group.add(dome);
+    var capTop = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.12, 6), lampMetal);
+    capTop.position.set(hx, 1.0, hz); group.add(capTop);
+    [[0.24, 0], [-0.24, 0], [0, 0.24], [0, -0.24]].forEach(function (o) {
+      var noz = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.16, 8), red);
+      noz.rotation.z = o[0] ? Math.PI / 2 : 0; noz.rotation.x = o[1] ? Math.PI / 2 : 0;
+      noz.position.set(hx + o[0], 0.55, hz + o[1]); group.add(noz);
+    });
+  })();
+  /* street signs at the central crossing */
+  [[8.5, 8.5, 'DIAMOND AVE'], [-8.5, -8.5, 'CRYSTAL BLVD']].forEach(function (s) {
+    var pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 3.2, 8), lampMetal);
+    pole.position.set(s[0], 1.6, s[1]); pole.castShadow = true; group.add(pole);
+    var plate = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.4),
+      new THREE.MeshBasicMaterial({ map: signTexture(s[2], '#7fd4ff'), transparent: true, fog: false }));
+    plate.position.set(s[0], 3.0, s[1]); plate.rotation.y = s[0] > 0 ? Math.PI / 4 : -Math.PI / 4;
+    group.add(plate);
   });
   /* crystal shards: decor + visible boundary ring */
   var shardMat = new THREE.MeshStandardMaterial({ color: '#ff8fd0', emissive: '#ff2bd1', emissiveIntensity: 0.45, roughness: 0.2, metalness: 0.3 });
@@ -299,11 +988,17 @@ export function buildDistrict() {
 }
 
 /* The Crystal Cafe: real walls with a real door gap, real floor, ceiling,
-   furniture, lights. NOT a solid box — you walk in through the doorway. */
+   furniture, lights. NOT a solid box — you walk in through the doorway.
+   V4: plaster exterior + real glass windows + door awning, tiled floor,
+   wainscot wall panels, marble counter, wall TV, umbrella tables outside.
+   Wall segments, door gap and furniture colliders are EXACTLY as before. */
 function buildCafe(group, solidMeshes) {
   var c = WORLD.cafe, t = 0.4, h = 5, roofH = 7;
-  var wallMat = mat('#ff9ecf', 0.85);
+  var wallMat = withMedia(new THREE.MeshStandardMaterial({
+    map: plasterTexture('#ff9ecf'), roughness: 0.85, metalness: 0.05
+  }), 'facadePink');
   var trimMat = mat('#7b2fbe', 0.8);
+  var glassMat = new THREE.MeshStandardMaterial({ color: '#aee2ff', roughness: 0.12, metalness: 0.55 });
   function wall(w, d, x, z, y) {
     var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
     m.position.set(x, (y == null ? h / 2 : y), z);
@@ -327,32 +1022,101 @@ function buildCafe(group, solidMeshes) {
   roof.position.set(cx, roofH + 0.25, cz); roof.castShadow = true; group.add(roof);
   var filler = new THREE.Mesh(new THREE.BoxGeometry(c.maxX - c.minX + 0.8, roofH - h, c.maxZ - c.minZ + 0.8), wallMat);
   filler.position.set(cx, h + (roofH - h) / 2, cz); group.add(filler); solidMeshes.push(filler);
+  /* parapet ring on the cafe roof */
+  [[0, -6.1, 16.4, 0.25], [0, 6.1, 16.4, 0.25], [-8.1, 0, 0.25, 12.4], [8.1, 0, 0.25, 12.4]].forEach(function (s) {
+    var par = new THREE.Mesh(new THREE.BoxGeometry(s[2], 0.6, s[3]), trimMat);
+    par.position.set(cx + s[0], roofH + 0.5 + 0.3, cz + s[1]); group.add(par);
+  });
+  /* real glass windows with frames on all four faces — the west face in
+     particular was a blank wall from the spawn approach. face: N | S |
+     W | E; frame/glass/mullion sit proud of the wall face on that side. */
+  function cafeWindow(x, z, face) {
+    var ew = face === 'W' || face === 'E';
+    var frame = new THREE.Mesh(new THREE.BoxGeometry(ew ? 0.1 : 1.9, 1.7, ew ? 1.9 : 0.1), trimMat);
+    frame.position.set(x, 1.7, z); group.add(frame);
+    var ry = face === 'N' ? Math.PI : face === 'W' ? -Math.PI / 2 : face === 'E' ? Math.PI / 2 : 0;
+    var ox = face === 'E' ? 0.06 : face === 'W' ? -0.06 : 0;
+    var oz = face === 'S' ? 0.06 : face === 'N' ? -0.06 : 0;
+    var glass = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.4), glassMat);
+    glass.position.set(x + ox, 1.7, z + oz); glass.rotation.y = ry; group.add(glass);
+    var mull = new THREE.Mesh(new THREE.BoxGeometry(ew ? 0.04 : 0.06, 1.4, ew ? 0.06 : 0.04), trimMat);
+    mull.position.set(x + ox * 1.3, 1.7, z + oz * 1.3); mull.rotation.y = ry; group.add(mull);
+  }
+  cafeWindow(15, c.minZ - 0.2, 'N'); cafeWindow(25, c.minZ - 0.2, 'N');
+  cafeWindow(15, c.maxZ + 0.2, 'S'); cafeWindow(25, c.maxZ + 0.2, 'S');
+  cafeWindow(c.minX - 0.2, 16.5, 'W'); cafeWindow(c.minX - 0.2, 23.5, 'W');
+  cafeWindow(c.maxX + 0.2, 16.5, 'E'); cafeWindow(c.maxX + 0.2, 23.5, 'E');
+  /* striped awning over the door (north face) */
+  var awnTex = awningTexture('#ff5da2', '#ffffff');
+  var doorAwn = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.1, 1.3),
+    new THREE.MeshStandardMaterial({ map: awnTex, roughness: 0.85 }));
+  doorAwn.position.set(c.doorX, 3.3, c.minZ - 0.65); doorAwn.rotation.x = -0.45;
+  doorAwn.castShadow = true; group.add(doorAwn);
+  var doorVal = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.3, 0.06),
+    new THREE.MeshStandardMaterial({ map: awnTex, roughness: 0.85 }));
+  doorVal.position.set(c.doorX, 3.0, c.minZ - 1.25); group.add(doorVal);
   /* interior floor (pink tile) + ceiling */
-  var floor = new THREE.Mesh(new THREE.PlaneGeometry(c.maxX - c.minX, c.maxZ - c.minZ), mat('#ffd9f2', 0.95));
+  var floor = new THREE.Mesh(new THREE.PlaneGeometry(c.maxX - c.minX, c.maxZ - c.minZ),
+    withMedia(new THREE.MeshStandardMaterial({ map: cafeTileTexture(), roughness: 0.95 }), 'cafeInterior'));
   floor.rotation.x = -Math.PI / 2; floor.position.set(cx, 0.02, cz); floor.receiveShadow = true; group.add(floor);
   var ceil = new THREE.Mesh(new THREE.PlaneGeometry(c.maxX - c.minX, c.maxZ - c.minZ), mat('#fff0fa', 1));
   ceil.rotation.x = Math.PI / 2; ceil.position.set(cx, h - 0.05, cz); group.add(ceil);
-  /* glowing sign over the door */
+  /* wainscot wall panels on the interior faces (visual only, 3 cm proud) */
+  var panelTex = wallPanelTexture();
+  function panel(w, x, z, ry) {
+    var p = new THREE.Mesh(new THREE.PlaneGeometry(w, 2.2),
+      new THREE.MeshStandardMaterial({ map: panelTex, roughness: 0.9 }));
+    p.position.set(x, 1.1, z); p.rotation.y = ry; group.add(p);
+  }
+  panel(6.5, (c.minX + c.doorX - c.doorHalf) / 2, c.minZ + 0.23, 0);
+  panel(6.5, (c.doorX + c.doorHalf + c.maxX) / 2, c.minZ + 0.23, 0);
+  panel(15.5, cx, c.maxZ - 0.23, Math.PI);
+  panel(11.5, c.minX + 0.23, cz, Math.PI / 2);
+  panel(11.5, c.maxX - 0.23, cz, -Math.PI / 2);
+  /* glowing sign over the door — JC-P3-04: the filler slab (y 5–7) sticks
+     out 0.4 m past the walls on every side, so a sign at minZ-0.3 / minX-0.3
+     sits INSIDE the slab and never renders. All three signs now sit 0.55
+     out: 0.15 proud of the filler/roof faces. */
   var sign = new THREE.Mesh(new THREE.PlaneGeometry(9, 1.7),
     new THREE.MeshBasicMaterial({ map: signTexture('CRYSTAL CAFE', '#ff5da2'), transparent: true, fog: false }));
-  sign.position.set(c.doorX, 6.1, c.minZ - 0.3);
+  sign.position.set(c.doorX, 6.1, c.minZ - 0.55);
   sign.rotation.y = Math.PI; /* face north, toward the plaza */
+  sign.name = 'cafe-sign-north';
   group.add(sign);
   /* JC-P3-03: the door is on the north face, but the spawn approach meets
      the blank west face and the plaza approach meets the blank south face —
      put the name on those faces too, so the building reads as the café
-     from every approach. (South sign sits 0.5 out to clear the filler
-     slab, whose face is at maxZ + 0.4; west sign 0.3 out, filler at
-     minX - 0.4.) */
+     from every approach. (All three signs sit 0.55 out — 0.15 proud of
+     the filler slab, whose faces are 0.4 past the walls; JC-P3-04 fixed
+     the north/west signs being buried inside it.) */
   var signS = new THREE.Mesh(new THREE.PlaneGeometry(9, 1.7),
     new THREE.MeshBasicMaterial({ map: signTexture('CRYSTAL CAFE', '#ff5da2'), transparent: true, fog: false }));
-  signS.position.set(cx, 6.1, c.maxZ + 0.5);
+  signS.position.set(cx, 6.1, c.maxZ + 0.55);
+  signS.name = 'cafe-sign-south';
   group.add(signS); /* default plane normal faces south (+Z) */
   var signW = new THREE.Mesh(new THREE.PlaneGeometry(9, 1.7),
     new THREE.MeshBasicMaterial({ map: signTexture('CRYSTAL CAFE', '#ff5da2'), transparent: true, fog: false }));
-  signW.position.set(c.minX - 0.3, 6.1, cz);
+  signW.position.set(c.minX - 0.55, 6.1, cz);
   signW.rotation.y = -Math.PI / 2; /* face west, toward the spawn approach */
+  signW.name = 'cafe-sign-west';
   group.add(signW);
+  /* JC-P3-04: unmissable marker — the cafe must read from across the
+     plaza. A pink light beam rises from the roof and two crossed
+     floating signs hover above it. Visual only, never in solidMeshes,
+     never a collider, never in the door gap. */
+  var beam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.7, 1.1, 26, 12, 1, true),
+    new THREE.MeshBasicMaterial({ color: '#ff5da2', transparent: true, opacity: 0.25, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })
+  );
+  beam.position.set(cx, roofH + 0.5 + 13, cz); beam.name = 'cafe-beam'; group.add(beam);
+  var beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.9),
+    new THREE.MeshStandardMaterial({ color: '#ff5da2', emissive: '#ff2bd1', emissiveIntensity: 1.6, roughness: 0.2 }));
+  beacon.position.set(cx, roofH + 0.8, cz); beacon.name = 'cafe-beacon'; group.add(beacon);
+  [0, Math.PI / 2].forEach(function (ry) {
+    var fs = new THREE.Mesh(new THREE.PlaneGeometry(10, 1.9),
+      new THREE.MeshBasicMaterial({ map: signTexture('CRYSTAL CAFE', '#ff5da2'), transparent: true, side: THREE.DoubleSide, fog: false }));
+    fs.position.set(cx, 10.4, cz); fs.rotation.y = ry; fs.name = 'cafe-float-sign'; group.add(fs);
+  });
   /* JC-P3-03: glowing door frame so the doorway itself reads at street
      level from the north side. Visual only — not a collider, not in the
      gap, so the walk-in path is unchanged. */
@@ -362,10 +1126,17 @@ function buildCafe(group, solidMeshes) {
     trim.position.set(c.doorX + s * (c.doorHalf + 0.15), 1.3, c.minZ - 0.25);
     group.add(trim);
   });
+  /* wall TV on the east interior wall (MEDIA_SLOTS.cafeTv) */
+  var tvFrame = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.6, 2.7), trimMat);
+  tvFrame.position.set(c.maxX - 0.22, 2.9, 20); group.add(tvFrame);
+  var tvMat = withVideo(new THREE.MeshBasicMaterial({ map: tvTexture(), fog: false }), 'cafeTv');
+  var tv = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.35), tvMat);
+  tv.position.set(c.maxX - 0.3, 2.9, 20); tv.rotation.y = -Math.PI / 2; tv.name = 'cafe-tv'; group.add(tv);
   /* counter */
   var counter = new THREE.Mesh(new THREE.BoxGeometry(4, 1.1, 1.6), mat('#7b2fbe', 0.7));
   counter.position.set(25.4, 0.55, 23.4); counter.castShadow = true; group.add(counter);
-  var counterTop = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.08, 1.8), mat('#ffffff', 0.4));
+  var counterTop = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.08, 1.8),
+    new THREE.MeshStandardMaterial({ map: marbleTexture(), roughness: 0.35 }));
   counterTop.position.set(25.4, 1.14, 23.4); group.add(counterTop);
   /* tables + chairs */
   [[15.5, 17.5], [20, 19], [15.5, 22]].forEach(function (p) {
@@ -376,16 +1147,40 @@ function buildCafe(group, solidMeshes) {
     var chair = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), mat('#ff5da2', 0.8));
     chair.position.set(p[0] + 1.3, 0.25, p[1]); chair.castShadow = true; group.add(chair);
   });
+  /* outdoor umbrella tables (north of the cafe, clear of the door lane) */
+  [[14.5, 10.5], [25.5, 10.5]].forEach(function (p) {
+    var top = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 0.07, 16), mat('#ffffff', 0.5));
+    top.position.set(p[0], 0.72, p[1]); top.castShadow = true; group.add(top);
+    var leg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.72, 8), mat('#3a2a4a', 0.6));
+    leg.position.set(p[0], 0.36, p[1]); group.add(leg);
+    var pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.4, 8), mat('#7b2fbe', 0.6));
+    pole.position.set(p[0], 1.6, p[1]); group.add(pole);
+    var canopy = new THREE.Mesh(new THREE.ConeGeometry(1.35, 0.55, 8),
+      new THREE.MeshStandardMaterial({ map: awningTexture('#ff5da2', '#ffffff'), roughness: 0.85 }));
+    canopy.position.set(p[0], 2.95, p[1]); canopy.castShadow = true; group.add(canopy);
+    [[1.15, 0], [-1.15, 0]].forEach(function (o) {
+      var ch = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.45, 0.45), mat('#ff5da2', 0.8));
+      ch.position.set(p[0] + o[0], 0.22, p[1] + o[1]); ch.castShadow = true; group.add(ch);
+    });
+  });
   /* chandelier crystal + warm lights */
   var chand = new THREE.Mesh(new THREE.OctahedronGeometry(0.55),
     new THREE.MeshStandardMaterial({ color: '#ffd9f2', emissive: '#ff5da2', emissiveIntensity: 1.6, roughness: 0.1 }));
   chand.position.set(cx, 4.1, cz); group.add(chand);
   var l1 = new THREE.PointLight('#ffd9f2', 30, 18, 1.6); l1.position.set(cx, 3.9, cz); group.add(l1);
   var l2 = new THREE.PointLight('#fff0d0', 18, 14, 1.6); l2.position.set(25.4, 3.5, 23.4); group.add(l2);
-  /* menu board on the south wall */
+  /* menu board on the south wall (real chalkboard photo over the
+     procedural fallback) */
   var menu = new THREE.Mesh(new THREE.PlaneGeometry(5, 2),
-    new THREE.MeshBasicMaterial({ map: signTexture('MENU · BUBBLE TEA · CAKE', '#ffffff'), transparent: true }));
+    withMedia(new THREE.MeshBasicMaterial({ map: signTexture('MENU · BUBBLE TEA · CAKE', '#ffffff'), transparent: true }), 'cafeMenu'));
   menu.position.set(cx, 3, c.maxZ - 0.25); menu.rotation.y = Math.PI; group.add(menu);
+  /* framed wall art on the north interior wall (real cafe photo) —
+     clear of the door gap, visual only */
+  var artFrame = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.4, 0.08), trimMat);
+  artFrame.position.set(15.5, 2.6, c.minZ + 0.22); group.add(artFrame);
+  var art = new THREE.Mesh(new THREE.PlaneGeometry(3, 2),
+    withMedia(new THREE.MeshBasicMaterial({ color: '#ff9ecf', fog: false }), 'cafeArt'));
+  art.position.set(15.5, 2.6, c.minZ + 0.28); art.name = 'cafe-wall-art'; group.add(art);
 }
 
 /* ---------------- character pose (procedural walk/run/jump) ----------------
@@ -422,6 +1217,44 @@ export function poseAvatar(pivots, o) {
     if (pivots.spine) pivots.spine.rotation.x = b;
     if (pivots.shoulderL) pivots.shoulderL.rotation.x = b;
     if (pivots.shoulderR) pivots.shoulderR.rotation.x = b;
+  }
+}
+
+/* ---------------- Jerica skins (JC-P3-04) ----------------
+   Applies the procedural outfit/face/hair textures to the meshes
+   buildPerson already built. Character materials are SHARED via a
+   module-level cache in jadon-characters (same pink = same material
+   for hoodie and hair), so every material is CLONED before a map is
+   set — otherwise the hoodie pattern would land on her hair. Only
+   material maps change; pivots and userData are never touched. */
+var HOODIE_PARTS = ['torso', 'shoulders', 'hood', 'kangarooPocket', 'sleeve', 'forearm', 'shoulderBall', 'elbowBall', 'cuffArm'];
+function skinJerica(jerica) {
+  var hoodie = hoodieTexture(), skirt = skirtTexture(), shoe = shoeTexture();
+  var hair = hairTexture(), skin = skinTexture();
+  jerica.traverse(function (o) {
+    if (!o.isMesh || !o.material || !o.material.isMeshStandardMaterial) return;
+    var tex = null;
+    if (HOODIE_PARTS.indexOf(o.name) !== -1) tex = hoodie;
+    else if (o.name === 'skirt') tex = skirt;
+    else if (o.name === 'shoe' || o.name === 'heelCounter') tex = shoe;
+    else if (o.name === 'hairDome' || o.name === 'ponytail') tex = hair;
+    else if (o.name === 'skull' || o.name === 'jaw') tex = skin;
+    if (!tex) return;
+    var m = o.material.clone();
+    m.map = tex; m.color.set('#ffffff'); m.needsUpdate = true;
+    o.material = m;
+  });
+  /* blush discs on the cheeks — children of the head pivot, which
+     already exists; hr matches buildPerson's kid head radius. */
+  var pivots = jerica.userData.pivots;
+  if (pivots && pivots.head) {
+    var hr = 0.072 * JERICA_SPEC.height * 1.32;
+    var blushMat = new THREE.MeshStandardMaterial({ color: '#ff8fb0', roughness: 0.9, transparent: true, opacity: 0.55 });
+    [-1, 1].forEach(function (s) {
+      var blush = new THREE.Mesh(new THREE.CircleGeometry(hr * 0.17, 10), blushMat);
+      blush.position.set(s * hr * 0.5, hr * 0.55, hr * 0.85);
+      pivots.head.add(blush);
+    });
   }
 }
 
@@ -542,6 +1375,7 @@ export function boot() {
     star.position.set(0.075, 0.055, 0.055);
     pivots.head.add(star);
   }
+  skinJerica(jerica); /* JC-P3-04: hoodie/skirt/shoes/hair/face textures */
   jerica.traverse(function (o) { if (o.isMesh) { o.castShadow = true; } });
   scene.add(jerica);
 
@@ -706,12 +1540,18 @@ function step() {
     saveGame();
   }
 
-  /* status line: where you are */
+  /* status line: where you are. Sprint pill (JC-P3-04): derived from
+     actual speed first (moving > 6.5 m/s is sprinting no matter which
+     input flag produced it), and from held intent second (Shift/RUN held
+     + pushing a direction reads Sprinting even while velocity is still
+     ramping or the player is pressed against a wall) — so a still frame
+     with Shift held says so. */
   var where = el('where');
   if (where) {
     var inCafe = insideCafe(p.x, p.z);
     var label = inCafe ? 'Inside the Crystal Café' : 'Diamond Downtown';
-    var txt = label + ' · ' + (!p.grounded ? 'Jumping' : sprint && moving > 0.5 ? 'Sprinting' : moving > 0.5 ? 'Walking' : 'Standing');
+    var sprinting = moving > 6.5 || (sprint && mlen > 0.1);
+    var txt = label + ' · ' + (!p.grounded ? 'Jumping' : sprinting ? 'Sprinting' : moving > 0.5 ? 'Walking' : 'Standing');
     if (where._last !== txt) { where._last = txt; where.textContent = txt; }
   }
 
