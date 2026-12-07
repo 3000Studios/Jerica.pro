@@ -403,6 +403,12 @@
   }
   glCanvas.addEventListener('pointerdown', down);
   sceneCanvas.addEventListener('pointerdown', down);
+  /* JC-P2-12: #buddy sits on top of #gl/#scene (last in DOM, full-stage,
+     no pointer-events:none), so pointerdowns never reached these two
+     canvases — down() (and Buddy.tryGrab via it) never ran, and the whole
+     aquarium input was dead, not just Chunk drag. Listen on #buddy too. */
+  var buddyCanvas = document.getElementById('buddy');
+  if(buddyCanvas) buddyCanvas.addEventListener('pointerdown', down);
   window.addEventListener('pointermove', function(e){ if(window.Buddy && Buddy.isGrabbing && Buddy.isGrabbing(e)) return; move(e); }, {passive: true});
   window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
   window.addEventListener('keydown', function(e){ if(e.code === 'Space'){ begin(); nextMode(W / 2, H / 2); } });

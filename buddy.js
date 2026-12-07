@@ -154,6 +154,7 @@ function hit(x, y){ return Math.hypot(x - pos.x, y - (pos.y - R() * .4)) < R() *
 window.Buddy = {
   wake(){ if(awake) return; awake = true; enableSensors(); setTimeout(() => say('hello', true), 900); },
   tryGrab(e){
+    if(grabbing !== null) return grabbing === e.pointerId;
     const p = toCanvas(e);
     if(!hit(p.x, p.y)) return false;
     if(!awake) this.wake();
@@ -162,6 +163,22 @@ window.Buddy = {
   },
   isGrabbing(e){ return grabbing !== null && e.pointerId === grabbing; }
 };
+/* JC-P2-12: buddy.js previously attached NO pointerdown listener at all.
+   The only caller of tryGrab() was aqua.js's down(), bound only to #gl and
+   #scene — the two canvases UNDER this one. #buddy is last in the DOM,
+   covers the whole stage, and has no pointer-events:none, so every
+   pointerdown hit this canvas and never reached aqua.js: tryGrab() was
+   never invoked, grabbing stayed null, and the window pointermove/up
+   handlers early-returned. Drag was dead by construction. Fix: listen for
+   pointerdown on our own canvas and capture the pointer so moves keep
+   arriving even if it leaves the canvas. touch-action:none stops the
+   browser turning a touch-drag into a scroll (which fires pointercancel
+   and kills the grab). aqua.js also now listens on #buddy, so a miss
+   still makes ripples; this listener is the belt-and-braces entry point. */
+canvas.style.touchAction = 'none';
+canvas.addEventListener('pointerdown', e => {
+  if(window.Buddy.tryGrab(e)){ try{ canvas.setPointerCapture(e.pointerId); }catch(_){} }
+});
 window.addEventListener('pointermove', e => {
   if(grabbing === null || e.pointerId !== grabbing) return;
   const p = toCanvas(e);
