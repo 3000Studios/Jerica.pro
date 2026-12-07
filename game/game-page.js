@@ -45,8 +45,11 @@ function start() {
      ?v=8 (JC-BUILD T3): District 2 (Crystal Shopping District) +
      District 3 (Starlight Beach) as playable geometry, expansion
      missions, customization completion (tints, Jeep custom, deck
-     picker, apartment themes). */
-  import('/game/jerica-game.js?v=8').catch(showImportError);
+     picker, apartment themes).
+     ?v=9 (JC-BUILD T4): the story campaign "The Night the Lights
+     Went Out" — cutscene player (game/cutscene.js) + 8 chained story
+     missions (game/story.js) with pre-rendered Piper voice clips. */
+  import('/game/jerica-game.js?v=9').catch(showImportError);
 }
 
 function exitGame() {

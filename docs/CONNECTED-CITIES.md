@@ -156,6 +156,46 @@ build fails soft and never kills boot.
   its districts-page badge ("Open now", never before), and its `jerica/districts/*.md`
   page are updated in the same train.
 
+## Story campaign conventions (JC-BUILD T4 — how a campaign is written)
+
+A story campaign is **more mission data, plus a scene script** — no new engine. Copy this
+shape when another city adds one:
+
+- **Chain format** (`game/story.js`): story missions are ordinary mission defs in the shared
+  system, flagged `story: true`, with a `next` field naming the following def (null at the
+  finale). They are NOT in the free-roam `MISSION_DEFS` list — the campaign module registers
+  them at boot (`registerMissionDefs`) and installs a **story gate** (`setStoryGate`): a story
+  def is offerable only when it is the chain's current link. Free-roam offers never return
+  story defs, and both queues share the one `save.missions.active` slot, so a story mission
+  and a free-roam mission can never fight over the objective line.
+- **Story state**: `save.story = { stage, flags, finished }`, additive like every other field.
+  `stage` is DERIVED from `save.missions.completed` (count the chain links completed in
+  order) — never incremented by hand, so reloads and older saves always land correctly.
+- **Cutscenes** (`game/cutscene.js`): scenes are data — `{ id, title, lines: [{ who, line,
+  voice?, fx? }] }`. `who` keys into a speaker table (name + figure colours); figures are the
+  shared `buildFigure` people placed in an arc before the player. Presentation contract:
+  letterbox bars, speaker-labelled typewriter text box, tap/click/E/Enter/Space advances,
+  a labelled SKIP button (`data-testid="cutscene-skip"`) and Esc always available, gameplay
+  input locked while a scene plays (`G.cutsceneLock`, zeroed in the main step), and the
+  music ducks through the audio module's own volume API. `fx` is a tiny stage-direction
+  vocabulary: `pop`, `shoot`, `splat`, `dizzy`, `flare`. Missions bracket themselves with
+  scenes via optional def fields `preScene` / `postScene`; the mission engine calls
+  `ctx.onMissionAccept` / `ctx.onMissionComplete` and the campaign module plays the scene.
+- **Voice clips**: every fixed line is pre-rendered locally with Piper ($0, open voices —
+  the Jadon's City cast table is the shared reference: Dad = en_US-ryan-high, Grumble =
+  en_US-arctic-medium −5st, Baron = en_GB-northern_english_male −2st; the kid hero is a
+  female voice rubberband-shifted to the spec pitch, Jerica 1.4). Naming:
+  `assets/jerica/voice/story/<scene-id>-<NN>.mp3` (MP3 mono 64 kbps, silence-trimmed,
+  loudnorm −16 LUFS), referenced from the line's `voice` field. Text is ALWAYS shown —
+  audio is an enhancement, never required. A headless test asserts every line's clip file
+  exists and is non-trivial.
+- **Finale consequence**: finishing the campaign must change the world permanently, latched
+  in the save — Jerica's is the relit night skyline (`save.story.finished` + the day-cycle
+  night phase gates a sparkle layer and Tower-crystal glow), plus a replay entry (plaza
+  sign) that replays scenes without touching progress.
+- **Content**: PG-13, paint/darts only — conflicts resolve with splats, dizziness and
+  apologies, never harm. The villain's defeat is a cutscene outcome, not a combat system.
+
 ## The Sister Cities component (copy this)
 
 One constant per site shell is the single place to edit the family links; page footers/nav

@@ -62,6 +62,10 @@ import * as LightupMod from '/game/lightup.js?v=1';
    other feature modules. */
 import * as District2Mod from '/game/district2.js?v=1';
 import * as District3Mod from '/game/district3.js?v=1';
+/* JC-BUILD T4 (story campaign): the cutscene player + "The Night the
+   Lights Went Out" — story defs register into missions.js below. */
+import * as CutsceneMod from '/game/cutscene.js?v=1';
+import * as StoryMod from '/game/story.js?v=1';
 
 /* ---------------- Jerica (rebranded protagonist spec) ---------------- */
 export var JERICA_SPEC = {
@@ -74,7 +78,7 @@ export var JERICA_SPEC = {
 };
 
 export var SAVE_KEY = 'jericas-city-save-v1';
-export var VERSION = 8; /* bump with every ?v= change on the game files */
+export var VERSION = 9; /* bump with every ?v= change on the game files */
 
 /* ---------------- media slots (JC-P3-04) ----------------
    ONE config the media agent fills in. Empty string = procedural
@@ -1574,6 +1578,9 @@ export function applySaveDefaults(s) {
   if (!s.board || typeof s.board !== 'object') s.board = { equipped: false };
   if (!s.decks || typeof s.decks !== 'object') s.decks = { crystalBoard: false };
   if (!s.towerEvent || typeof s.towerEvent !== 'object') s.towerEvent = { lastAt: 0, count: 0 };
+  /* JC-BUILD T4 (story campaign): additive only — stage/flags are
+     re-validated and stage re-derived by story.js at init. */
+  if (!s.story || typeof s.story !== 'object') s.story = { stage: 0, flags: {}, finished: false };
   return s;
 }
 
@@ -1926,6 +1933,14 @@ function initP306Modules() {
      shards, skateboard, and the Tower Light-Up event (which reads
      jeep + missions state and gifts the Crystal Board deck). All
      self-register their updates and fail soft. */
+  /* JC-BUILD T4: register the story campaign's defs + gate into the
+     mission system BEFORE missions init validates the save, so a
+     mid-campaign save resumes with its story mission intact. */
+  safeP3('story-register', function () {
+    MissionsMod.registerMissionDefs(StoryMod.STORY_DEFS);
+    MissionsMod.setStoryGate(StoryMod.storyGate);
+    return true;
+  });
   var missions = safeP3('missions', function () { return MissionsMod.init(ctx); });
   if (missions) { ctx.missions = missions; ctx.modules.missions = missions; }
   var jeep = safeP3('jeep', function () { return JeepMod.init(ctx); });
@@ -1943,6 +1958,13 @@ function initP306Modules() {
   if (district2) { ctx.district2 = district2; ctx.modules.district2 = district2; }
   var district3 = safeP3('district3', function () { return District3Mod.init(ctx); });
   if (district3) { ctx.district3 = district3; ctx.modules.district3 = district3; }
+  /* 9d. JC-BUILD T4 story campaign — the cutscene player first (the
+     story module plays scenes through it), then the campaign itself
+     (mission hooks, finale dressing, the relit skyline, replay sign). */
+  var cutscene = safeP3('cutscene', function () { return CutsceneMod.init(ctx); });
+  if (cutscene) { ctx.cutscene = cutscene; ctx.modules.cutscene = cutscene; }
+  var story = safeP3('story', function () { return StoryMod.init(ctx); });
+  if (story) { ctx.story = story; ctx.modules.story = story; }
   /* 10. phone — last, so it can host shop/customize and read
      quality/music state. */
   safeP3('phone', function () { return PhoneMod.init(ctx); });
@@ -1977,6 +1999,15 @@ function step() {
   var dt = Math.min(G.clock.getDelta(), 0.05);
   var t = G.clock.elapsedTime;
   var st = G.input.poll();
+  /* JC-BUILD T4: while a cutscene plays, gameplay input is locked —
+     cutscene.js sets G.cutsceneLock and handles advance/skip through
+     its own listeners; here every movement/action edge is zeroed so
+     Jerica stands still and no module sees a stray interact/fire. */
+  if (G.cutsceneLock) {
+    st.moveX = 0; st.moveY = 0; st.lookX = 0; st.lookY = 0;
+    st.jump = false; st.fire = false; st.interact = false;
+    st.sprint = false; st.sprintTap = false; st.menu = false; st.hud = false;
+  }
   var p = G.player;
 
   /* look: orbit camera. JC-P3-05: pitch was capped at 1.0 rad (57°) —

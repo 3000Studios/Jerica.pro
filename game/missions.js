@@ -121,8 +121,49 @@ export var GIVERS = {
 
 export var TALK_RANGE = 2.8;
 
+/* JC-BUILD T4: extra-def registry + story gate. Story campaign defs
+   (game/story.js) are ordinary mission defs flagged story:true with a
+   `next` chain; they register here so missionById / ensureMissionSave
+   / the live engine treat them exactly like free-roam defs, with ONE
+   difference: a story def is only OFFERED when the installed story
+   gate says it is the chain's current link (storyGateFn(def, save)).
+   Free-roam offers (nextMission) never return story defs, so the two
+   queues interleave without colliding — the shared save.missions
+   active slot is the objective-ownership rule, as always. */
+var EXTRA_DEFS = [];
+var storyGateFn = null;
+
+export function registerMissionDefs(defs) {
+  var added = 0;
+  (defs || []).forEach(function (d) {
+    if (d && d.id && !missionById(d.id)) { EXTRA_DEFS.push(d); added += 1; }
+  });
+  return added;
+}
+
+export function setStoryGate(fn) {
+  storyGateFn = typeof fn === 'function' ? fn : null;
+  return storyGateFn;
+}
+
+export function allMissionDefs() { return MISSION_DEFS.concat(EXTRA_DEFS); }
+
 export function missionById(id) {
   for (var i = 0; i < MISSION_DEFS.length; i++) if (MISSION_DEFS[i].id === id) return MISSION_DEFS[i];
+  for (var j = 0; j < EXTRA_DEFS.length; j++) if (EXTRA_DEFS[j].id === id) return EXTRA_DEFS[j];
+  return null;
+}
+
+/* The story def currently on offer (chain order = registration
+   order), or null. Pure given the installed gate — unit-tested. */
+export function storyOffer(ms, save) {
+  if (!storyGateFn || !ms) return null;
+  for (var i = 0; i < EXTRA_DEFS.length; i++) {
+    var d = EXTRA_DEFS[i];
+    if (!d.story) continue;
+    if (ms.completed.indexOf(d.id) >= 0) continue;
+    try { if (storyGateFn(d, save)) return d; } catch (e) { /* a bad gate never breaks offers */ }
+  }
   return null;
 }
 
@@ -174,9 +215,12 @@ export function ensureMissionSave(save) {
   return save.missions;
 }
 
-/* First mission (in def order) not yet completed — the next offer. */
+/* First FREE-ROAM mission (in def order) not yet completed — the
+   next free-roam offer. Story defs are never returned here; they are
+   offered through storyOffer() under the story gate. */
 export function nextMission(ms) {
   for (var i = 0; i < MISSION_DEFS.length; i++) {
+    if (MISSION_DEFS[i].story) continue;
     if (ms.completed.indexOf(MISSION_DEFS[i].id) < 0) return MISSION_DEFS[i];
   }
   return null;
@@ -342,13 +386,14 @@ export function init(ctx) {
           txt += 'ring ' + ((p.stage || 0) + 1) + '/' + def.targets.length + ' · ' + Math.max(0, Math.ceil(p.tLeft || 0)) + 's left';
           if (!tgt) txt = def.title;
         } else if (def.pattern === 'deliver') txt += (p.stage === 0 ? (def.pickupText || 'pick up the bubble tea at the café counter') : (def.dropText || 'deliver it to Chunk!'));
-        else if (def.pattern === 'escort') txt += 'walk Bibi to the tower steps';
+        else if (def.pattern === 'escort') txt += def.escortText || ('walk ' + GIVERS[def.giver].name + ' to the tower steps');
         else txt += 'head to the glowing ring!';
         desiredObjective = txt; desiredDone = false;
       } else if (G.foundCafe) {
-        var next = nextMission(ms);
+        var sOffer = storyOffer(ms, save);
+        var next = sOffer || nextMission(ms);
         if (next) {
-          desiredObjective = 'New mission: talk to ' + GIVERS[next.giver].name + ' — "' + next.title + '"';
+          desiredObjective = (sOffer ? '📖 Story: talk to ' : 'New mission: talk to ') + GIVERS[next.giver].name + ' — "' + next.title + '"';
           desiredDone = false;
         } else {
           desiredObjective = 'All missions complete — Diamond Downtown is yours. Explore!';
@@ -372,6 +417,10 @@ export function init(ctx) {
       say('⭐ Mission started: ' + def.title + ' — ' + def.text, 6000);
       refreshObjective(); applyObjective();
       persist();
+      /* JC-BUILD T4: story hook — story.js brackets its missions
+         with cutscenes through the shared ctx (read at call time,
+         so a later-init module can install it). */
+      try { if (typeof ctx.onMissionAccept === 'function') ctx.onMissionAccept(def); } catch (e) {}
     }
     function complete(def) {
       var reward = def.reward || 0;
@@ -389,6 +438,7 @@ export function init(ctx) {
       desiredObjective = null; /* let the completion line sit, then refresh takes over */
       objTimer = -3; /* re-assert the next-mission hint after a few seconds */
       persist();
+      try { if (typeof ctx.onMissionComplete === 'function') ctx.onMissionComplete(def); } catch (e) {}
     }
     function failTimed(def) {
       ms.active = null; ms.progress = null;
@@ -412,6 +462,19 @@ export function init(ctx) {
 
     var S = { nearGiver: null, escortFig: null, age: 0 };
 
+    /* JC-BUILD T4: the offer for one giver — the current story link
+       first (it is the campaign's next beat), then the next free-roam
+       mission. Either way a giver only ever offers their OWN mission,
+       and the shared active slot keeps the queues from colliding. */
+    function offerFor(key) {
+      var so = storyOffer(ms, save);
+      if (so && so.giver === key) return so;
+      var nm = nextMission(ms);
+      if (nm && nm.giver === key) return nm;
+      return null;
+    }
+    function anyOffer() { return storyOffer(ms, save) || nextMission(ms); }
+
     function talkTo(key) {
       var def = ms.active ? missionById(ms.active) : null;
       if (def) {
@@ -422,10 +485,11 @@ export function init(ctx) {
         }
         return;
       }
-      var offer = nextMission(ms);
-      if (offer && offer.giver === key) { accept(offer); return; }
-      if (offer) {
-        say(GIVERS[key].name + ': ' + GIVERS[offer.giver].name + ' has a job for you!', 4000);
+      var offer = offerFor(key);
+      if (offer) { accept(offer); return; }
+      var any = anyOffer();
+      if (any) {
+        say(GIVERS[key].name + ': ' + GIVERS[any.giver].name + ' has a job for you!', 4000);
       } else {
         say(GIVERS[key].name + ': You did every mission in town. Legend!', 4000);
       }
@@ -458,11 +522,11 @@ export function init(ctx) {
       if (promptEl) {
         if (near) {
           var def0 = ms.active ? missionById(ms.active) : null;
-          var offer = !def0 ? nextMission(ms) : null;
+          var offer = !def0 ? offerFor(near) : null;
           promptEl.textContent = (def0 && def0.giver === near)
             ? '💬 Talk to ' + GIVERS[near].name + ' — press E / tap USE'
-            : (offer && offer.giver === near)
-              ? '⭐ ' + GIVERS[near].name + ' has a mission: "' + offer.title + '" — press E / tap USE'
+            : (offer)
+              ? (offer.story ? '📖 ' : '⭐ ') + GIVERS[near].name + ' has a mission: "' + offer.title + '" — press E / tap USE'
               : '💬 Say hi to ' + GIVERS[near].name + ' — press E / tap USE';
           promptEl.style.display = 'block';
         } else promptEl.style.display = 'none';
