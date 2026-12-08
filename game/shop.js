@@ -139,48 +139,18 @@ function el(id) {
   try { return document.getElementById(id); } catch (e) { return null; }
 }
 
-function styleTag() {
-  if (!hasDom() || el('jerica-shop-css')) return;
-  try {
-    var st = document.createElement('style');
-    st.id = 'jerica-shop-css';
-    st.textContent = [
-      '#jerica-shop{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);',
-      'width:min(680px,calc(100vw - 20px));max-height:min(78vh,640px);overflow:auto;',
-      'background:#14102a;color:#fff;border:2px solid #ff5da2;border-radius:18px;',
-      'box-shadow:0 12px 40px rgba(0,0,0,.55);z-index:60;padding:14px;}',
-      '.jshop-root{color:#fff;font-family:inherit;}',
-      '.jshop-root h2{margin:0 0 4px;font-size:22px;}',
-      '.jshop-root .shop-sub{color:#ffd9f2;font-size:13px;margin:0 0 10px;}',
-      '.jshop-root .shop-head{display:flex;justify-content:space-between;align-items:center;gap:8px;}',
-      '.jshop-root .shop-coins{background:#ff5da2;border-radius:999px;padding:8px 14px;font-weight:700;font-size:16px;white-space:nowrap;}',
-      '.jshop-root .shop-tabs{display:flex;gap:8px;margin:8px 0 12px;flex-wrap:wrap;}',
-      '.jshop-root .shop-tab{min-height:48px;min-width:64px;padding:10px 16px;border-radius:999px;border:2px solid #7b2fbe;background:#241b3d;color:#fff;font-size:15px;font-weight:700;cursor:pointer;}',
-      '.jshop-root .shop-tab[aria-pressed="true"]{background:#ff5da2;border-color:#fff;}',
-      '.jshop-root .shop-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;}',
-      '.jshop-root .shop-card{background:#241b3d;border:2px solid #7b2fbe;border-radius:14px;padding:12px;text-align:center;}',
-      '.jshop-root .shop-card .em{font-size:34px;line-height:1;}',
-      '.jshop-root .shop-card .nm{font-weight:700;margin:6px 0 2px;font-size:15px;}',
-      '.jshop-root .shop-card .ds{font-size:12px;color:#cdb8e8;min-height:30px;}',
-      '.jshop-root .shop-card .pr{font-weight:700;color:#ffd21f;margin:6px 0;}',
-      '.jshop-root .shop-btn{min-height:48px;width:100%;padding:10px;border-radius:12px;border:0;background:#ff5da2;color:#fff;font-size:16px;font-weight:800;cursor:pointer;}',
-      '.jshop-root .shop-btn:disabled{background:#55506b;cursor:default;}',
-      '.jshop-root .shop-btn.owned{background:#2fae6e;}',
-      '.jshop-root .shop-close{min-height:48px;min-width:48px;padding:10px 16px;border-radius:12px;border:2px solid #fff;background:transparent;color:#fff;font-size:16px;font-weight:800;cursor:pointer;}',
-      '.jshop-root .shop-foot{font-size:12px;color:#cdb8e8;margin:12px 0 0;text-align:center;}',
-      '.jshop-root .shop-msg{min-height:20px;font-weight:700;color:#ffd21f;margin:4px 0;}',
-      '#jerica-shopbtn{min-height:44px;}',
-      '#jerica-coins{font-weight:800;color:#ffd21f;}'
-    ].join('\n');
-    document.head.appendChild(st);
-  } catch (e) { /* styling is cosmetic */ }
-}
+/* JC-P4-02 Job 1a: the shop's styles used to live here in a <style>
+   element injected by styleTag(). The live CSP (style-src 'self', no
+   'unsafe-inline') refuses injected <style> blocks, so the shop landed
+   in the DOM unstyled — invisible under the #game shell, every button
+   "covered". The rules moved VERBATIM into /game/game.css (a linked
+   stylesheet, allowed by the CSP) and the injection is deleted.
+   Do NOT move them back into JS. */
 
 /* Build the shop root inside `host` (clears any previous shop root
    there first). Returns the root element or null. */
 function mountShop(host) {
   if (!hasDom() || !isEl(host)) return null;
-  styleTag();
   try { host.innerHTML = ''; } catch (e) { /* keep going */ }
   var root = document.createElement('div');
   root.className = 'jshop-root';
@@ -356,7 +326,12 @@ function addHudButtons() {
       b.type = 'button';
       b.textContent = '🛍️ Shop';
       b.title = 'Open the shop (game coins only)';
-      b.addEventListener('click', function () { openShop('all'); });
+      b.addEventListener('click', function () {
+        /* Toggle: an open standalone panel closes; a shop embedded in
+           the phone is owned by the phone, so open the panel instead. */
+        if (_open && !_embedded) closeShop();
+        else openShop('all');
+      });
       tr.insertBefore(b, tr.firstChild);
     }
     var tl = document.querySelector('#hud .hud--tl');
@@ -372,11 +347,29 @@ function addHudButtons() {
   } catch (e) { /* HUD buttons are a bonus — never break the HUD */ }
 }
 
+/* JC-P4-02 Job 1a: Escape closes the standalone shop panel. When the
+   shop is embedded in the phone, the phone owns Escape (it closes the
+   whole phone, which unhosts the shop) — so this handler ignores the
+   embedded case. */
+var _keyDone = false;
+function onKeyDown(e) {
+  try {
+    if (!e || e.code !== 'Escape' || !_open || _embedded) return;
+    e.preventDefault();
+    e.stopPropagation();
+    closeShop();
+  } catch (err) { /* keyboard must never throw */ }
+}
+
 export function init(ctx) {
   try {
     _ctx = ctx || null;
     ensureSave(ctx);
     addHudButtons();
+    if (hasDom() && !_keyDone && typeof window !== 'undefined' && window && window.addEventListener) {
+      window.addEventListener('keydown', onKeyDown, true);
+      _keyDone = true;
+    }
     return true;
   } catch (e) {
     try { console.warn('[shop] init failed (game still playable):', e); } catch (e2) { /* ignore */ }

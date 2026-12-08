@@ -56,8 +56,11 @@ function start() {
      Park), 2 expansion missions, crystal shards 25 → 35.
      ?v=11 (JC-P4-01): cafe spawn cues + quest trigger + plaza screen +
      camera guards, paint drag-gate (dad ?v=2), CSP R2/jadon origins,
-     Phase A 12 districts + peds + traffic + 4 drivable cars. */
-  import('/game/jerica-game.js?v=11').catch(showImportError);
+     Phase A 12 districts + peds + traffic + 4 drivable cars.
+     ?v=12 (JC-P4-02 rebase): dialog fix (game.css), DAD timer/countdown/
+     FIRE button (dad/phone/webs ?v=3), Phase B LIFE + Phase C multiplayer,
+     CSP peerjs connect-src. */
+  import('/game/jerica-game.js?v=12').catch(showImportError);
 }
 
 function exitGame() {

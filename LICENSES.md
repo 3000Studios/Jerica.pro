@@ -7,7 +7,7 @@ Third-party pieces used by the site and by Jerica's City:
 | Piece | Where | License |
 |---|---|---|
 | three.js r160 (core, GLTFLoader, BufferGeometryUtils, RGBELoader, Sky, post-processing passes and shaders) | `lib/three.module.min.js`, `lib/addons/`, `lib/utils/`, `lib/city/vendor/` | MIT, Copyright 2010-2023 three.js authors |
-| PeerJS 1.5.5 (friend matches) | `lib/jerica/vendor/peerjs.min.js` | MIT, see `lib/jerica/vendor/peerjs.LICENSE` |
+| PeerJS 1.5.5 (friend matches) | `lib/jadon/vendor/peerjs.min.js` | MIT, see `lib/jadon/vendor/peerjs.LICENSE` |
 | "Pedestrian Overpass" HDRI sky light | `assets/city/hdr/pedestrian_overpass_1k.hdr` | CC0, Poly Haven |
 | Baloo 2 and Nunito fonts | `assets/site/fonts/` | SIL Open Font License 1.1 |
 | Radio songs (Jerica FM) | `assets/city/radio/` | 3000 Studios originals, all rights reserved |

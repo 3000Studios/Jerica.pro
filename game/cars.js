@@ -1,5 +1,6 @@
 /* JERICA'S CITY — drivable cars (JC-P4-00 Phase A, cars worker).
-   Turbo Jeep (signature) + sedan + pickup + sportscar. Reuses the
+   Pink Turbo Jeep (renamed JC-P4-02 rebase — T2's Turbo Jeep already
+   exists near the plaza; same model) + sedan + pickup + sportscar. Reuses the
    proven arcade physics in /lib/city/city-car.js (stepCar bicycle
    model) — no new car physics written here. Collision reuses the
    base game's axis-separated circle-vs-AABB push-out
@@ -34,7 +35,7 @@ var MAX_SUBSTEP = 0.2;         /* m per physics substep — matches movePlayer *
    alone also works in the V6 half = 100 base. */
 export var ROSTER = [
   {
-    id: 'jeep', name: 'Turbo Jeep', kind: 'jeep', paint: 0xff5da2,
+    id: 'jeep', name: 'Pink Turbo Jeep', kind: 'jeep', paint: 0xff5da2, /* JC-P4-02 rebase: renamed — the T2 Turbo Jeep already exists near the plaza (14,-18) and both prompts said 'Turbo Jeep'; same model, pink open-top; id/logic untouched */
     blurb: 'Open-top, roll bars, speaker wall, turbo. Jerica\u2019s signature ride.',
     spec: { maxF: 34, maxR: 10, acc: 11, steerK: 1.0, turbo: true, boostMax: 200 },
     spawn: { x: 5, z: 30, heading: Math.PI }, radius: CAR_RADIUS /* JC-P4-00 integration: was (8,30) — 1 m from the plaza lamp collider at (9,30); (5,30) is clear */
@@ -354,20 +355,10 @@ function playSfx(name) {
 function ensureDom() {
   if (!hasDom() || S.promptEl) return;
   try {
-    var st = document.createElement('style');
-    st.textContent =
-      '#carsPrompt{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);' +
-      'z-index:40;display:none;padding:10px 18px;border-radius:999px;border:2px solid #ff5da2;' +
-      'background:rgba(8,11,22,.88);color:#fff;font:700 15px system-ui,sans-serif;' +
-      'cursor:pointer;box-shadow:0 4px 18px rgba(0,0,0,.5);white-space:nowrap}' +
-      '#carsPrompt.show{display:block}' +
-      '#carsHint{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);' +
-      'z-index:40;display:none;padding:8px 14px;border-radius:999px;' +
-      'background:rgba(8,11,22,.75);color:#cfe6ff;font:600 13px system-ui,sans-serif;' +
-      'pointer-events:none;white-space:nowrap}' +
-      '#carsHint.show{display:block}';
-    document.head.appendChild(st);
-    S.styleEl = st;
+    /* (style injection removed — JC-P4-02 rebase: the #carsPrompt/#carsHint
+       rules now live in linked game.css. The live CSP style-src 'self'
+       refused the injected <style>, so the drive prompt rendered unstyled.) */
+    S.styleEl = null;
     var p = document.createElement('button');
     p.id = 'carsPrompt';
     p.type = 'button';

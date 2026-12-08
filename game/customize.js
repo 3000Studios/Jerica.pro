@@ -771,48 +771,16 @@ function el(id) {
   try { return document.getElementById(id); } catch (e) { return null; }
 }
 
-function styleTag() {
-  if (!hasDom() || el('jerica-customize-css')) return;
-  try {
-    var st = document.createElement('style');
-    st.id = 'jerica-customize-css';
-    st.textContent = [
-      '#jerica-customize{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);',
-      'width:min(680px,calc(100vw - 20px));max-height:min(78vh,640px);overflow:auto;',
-      'background:#14102a;color:#fff;border:2px solid #ff5da2;border-radius:18px;',
-      'box-shadow:0 12px 40px rgba(0,0,0,.55);z-index:60;padding:14px;}',
-      '.jcustom-root{color:#fff;font-family:inherit;}',
-      '.jcustom-root h2{margin:0 0 4px;font-size:22px;}',
-      '.jcustom-root .cus-sub{color:#ffd9f2;font-size:13px;margin:0 0 10px;}',
-      '.jcustom-root .cus-head{display:flex;justify-content:space-between;align-items:center;gap:8px;}',
-      '.jcustom-root .cus-coins{background:#ff5da2;border-radius:999px;padding:8px 14px;font-weight:700;font-size:16px;white-space:nowrap;}',
-      '.jcustom-root .cus-tabs{display:flex;gap:8px;margin:8px 0 12px;flex-wrap:wrap;}',
-      '.jcustom-root .cus-tab{min-height:48px;min-width:64px;padding:10px 16px;border-radius:999px;border:2px solid #7b2fbe;background:#241b3d;color:#fff;font-size:15px;font-weight:700;cursor:pointer;}',
-      '.jcustom-root .cus-tab[aria-pressed="true"]{background:#ff5da2;border-color:#fff;}',
-      '.jcustom-root .cus-sec{font-size:16px;font-weight:800;margin:14px 0 8px;color:#ffd9f2;}',
-      '.jcustom-root .cus-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;}',
-      '.jcustom-root .cus-card{background:#241b3d;border:2px solid #7b2fbe;border-radius:14px;padding:12px;text-align:center;}',
-      '.jcustom-root .cus-card.wearing{border-color:#ffd21f;box-shadow:0 0 0 2px #ffd21f;}',
-      '.jcustom-root .cus-card .em{font-size:34px;line-height:1;}',
-      '.jcustom-root .cus-card .sw{width:34px;height:34px;border-radius:50%;margin:0 auto;border:2px solid #fff;}',
-      '.jcustom-root .cus-card .nm{font-weight:700;margin:6px 0 2px;font-size:15px;}',
-      '.jcustom-root .cus-card .pr{font-weight:700;color:#ffd21f;margin:6px 0;}',
-      '.jcustom-root .cus-btn{min-height:48px;width:100%;padding:10px;border-radius:12px;border:0;background:#ff5da2;color:#fff;font-size:16px;font-weight:800;cursor:pointer;}',
-      '.jcustom-root .cus-btn:disabled{background:#55506b;cursor:default;}',
-      '.jcustom-root .cus-btn.worn{background:#2fae6e;}',
-      '.jcustom-root .cus-close{min-height:48px;min-width:48px;padding:10px 16px;border-radius:12px;border:2px solid #fff;background:transparent;color:#fff;font-size:16px;font-weight:800;cursor:pointer;}',
-      '.jcustom-root .cus-foot{font-size:12px;color:#cdb8e8;margin:12px 0 0;text-align:center;}',
-      '.jcustom-root .cus-msg{min-height:20px;font-weight:700;color:#ffd21f;margin:4px 0;}',
-      '.jcustom-root .cus-reset{min-height:48px;padding:10px 16px;border-radius:12px;border:2px solid #7b2fbe;background:#241b3d;color:#fff;font-size:15px;font-weight:700;cursor:pointer;margin-top:12px;width:100%;}',
-      '#jerica-customizebtn{min-height:44px;}'
-    ].join('\n');
-    document.head.appendChild(st);
-  } catch (e) { /* styling is cosmetic */ }
-}
+/* JC-P4-02 Job 1a: Dress Up's styles used to live here in a <style>
+   element injected by styleTag(). The live CSP (style-src 'self', no
+   'unsafe-inline') refuses injected <style> blocks, so Dress Up landed
+   in the DOM unstyled — invisible under the #game shell, every button
+   "covered". The rules moved VERBATIM into /game/game.css (a linked
+   stylesheet, allowed by the CSP) and the injection is deleted.
+   Do NOT move them back into JS. */
 
 function mountCustomize(host) {
   if (!hasDom() || !isEl(host)) return null;
-  styleTag();
   try { host.innerHTML = ''; } catch (e) { /* keep going */ }
   var root = document.createElement('div');
   root.className = 'jcustom-root';
@@ -858,7 +826,7 @@ function cardHtml(slot, item, look) {
   var s = ensureSave(_ctx);
   var afford = s && s.coins >= item.price;
   var swatch = (item.color && (slot.key === 'hairColor' || slot.key === 'skin' || slot.key === 'shoes'))
-    ? '<div class="sw" style="background:' + item.color + '"></div>'
+    ? '<div class="sw" data-bg="' + item.color + '"></div>'
     : '<div class="em" aria-hidden="true">' + (item.emoji || '✨') + '</div>';
   var btn;
   if (worn) btn = '<button type="button" class="cus-btn worn" disabled>👗 Wearing</button>';
@@ -880,7 +848,7 @@ function tintCardHtml(slotKey, sw, look) {
     ? '<button type="button" class="cus-btn worn" disabled>🎨 On now</button>'
     : '<button type="button" class="cus-btn" data-tint="' + slotKey + ':' + (sw.value || '') + '">Tint it!</button>';
   return '<div class="cus-card' + (on ? ' wearing' : '') + '">' +
-    '<div class="sw" style="background:' + bg + '"></div>' +
+    '<div class="sw" data-bg="' + bg + '"></div>' +
     '<div class="nm">' + sw.name + '</div><div class="pr">Free 🎨</div>' + btn + '</div>';
 }
 
@@ -904,7 +872,7 @@ function rideCardHtml(section, item, s) {
     (afford ? 'Buy 🪙 ' + item.price : 'Need more coins!') + '</button>';
   var price = item.price === 0 ? '<div class="pr">Free 💗</div>' : '<div class="pr">🪙 ' + item.price + '</div>';
   return '<div class="cus-card' + (worn ? ' wearing' : '') + '">' +
-    '<div class="sw" style="background:' + (item.color || '#888') + '"></div>' +
+    '<div class="sw" data-bg="' + (item.color || '#888') + '"></div>' +
     '<div class="nm">' + item.name + '</div>' + price + btn + '</div>';
 }
 
@@ -944,6 +912,13 @@ function renderPanel() {
     }
   }
   body.innerHTML = html;
+  /* JC-P4-02 Job 1a: swatch colours ride as data-bg (see above) and are
+     applied here via element.style -- CSSOM assignment is NOT blocked by
+     style-src, unlike inline style="" attributes. */
+  var sws = body.querySelectorAll('.sw[data-bg]');
+  for (var si = 0; si < sws.length; si++) {
+    try { sws[si].style.background = sws[si].getAttribute('data-bg'); } catch (e) { /* keep default */ }
+  }
   function panelMsg(ok, okText, r) {
     var msg = _root ? _root.querySelector('.cus-msg') : null;
     if (!msg) return;
@@ -1049,7 +1024,12 @@ function addHudButtons() {
       b.type = 'button';
       b.textContent = '👗 Dress Up';
       b.title = 'Change Jerica\'s outfit, hair and accessories';
-      b.addEventListener('click', function () { openCustomize(); });
+      b.addEventListener('click', function () {
+        /* Toggle: an open standalone panel closes; Dress Up embedded
+           in the phone is owned by the phone, so open the panel. */
+        if (_open && !_embedded) closeCustomize();
+        else openCustomize();
+      });
       tr.insertBefore(b, tr.firstChild);
     }
     if (typeof document.addEventListener === 'function') {
@@ -1058,12 +1038,30 @@ function addHudButtons() {
   } catch (e) { /* HUD buttons are a bonus — never break the HUD */ }
 }
 
+/* JC-P4-02 Job 1a: Escape closes the standalone Dress Up panel. When
+   Dress Up is embedded in the phone, the phone owns Escape (it closes
+   the whole phone, which unhosts Dress Up) -- so this handler ignores
+   the embedded case. */
+var _keyDone = false;
+function onKeyDown(e) {
+  try {
+    if (!e || e.code !== 'Escape' || !_open || _embedded) return;
+    e.preventDefault();
+    e.stopPropagation();
+    closeCustomize();
+  } catch (err) { /* keyboard must never throw */ }
+}
+
 export function init(ctx) {
   try {
     _ctx = ctx || null;
     ensureLook(ctx);
     applyLook(ctx);
     addHudButtons();
+    if (hasDom() && !_keyDone && typeof window !== 'undefined' && window && window.addEventListener) {
+      window.addEventListener('keydown', onKeyDown, true);
+      _keyDone = true;
+    }
     return true;
   } catch (e) {
     try { console.warn('[customize] init failed (game still playable):', e); } catch (e2) { /* ignore */ }

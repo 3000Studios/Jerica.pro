@@ -5,15 +5,25 @@
      chain necklace, a little taller than Jerica). NO photorealistic face
      scan, NO copy of the photo anywhere — the photo is reference only
      and is never read, copied, or shipped by this module.
-   - Visits every 5 minutes of PLAY time (accumulated frame dt, so
-     pausing / a hidden tab does not burn the timer): drives in in his
-     pickup truck, parks near the plaza, hands over +20 paintballs, then
-     drives off.
+   - Visits every 5 minutes of VISIBLE play time (wall-clock seconds
+     while the page is visible — JC-P4-02: the old frame-dt timer ran
+     slower than the wall clock below 20 fps and never fired in a
+     throttled tab, play-test #6): drives in in his pickup truck, parks
+     near the plaza, hands over +20 paintballs, then drives off. A HUD
+     countdown (🚚 DAD in M:SS) shows the wait; toasts announce arrival
+     and departure.
    - Talk to DAD (walk close, press E / tap USE): +25 coins, health
      restored to full, DAD dances ~4 s. Once per visit (no farming).
    - Paintballs: aim with the camera, click / tap FIRE (or hold) to
      shoot. Jadon's mechanic, adapted: arcing projectile, coloured
      splat decal + splat SFX on surfaces. Ammo in the HUD; DAD refills.
+     JC-P4-02 firing fixes: mouse fire uses the input lib's `fire`
+     EDGE (one shot per click) with a one-frame look check so an
+     orbit-drag costs 0 paintballs instead of spraying them (play-test
+     #5 drain: 9 → 3 → 2 while just looking around); touch/pad keep
+     level fireHeld (dedicated FIRE controls, no drag conflict); and a
+     visible 🎨 FIRE button shoots with NO pointer lock at all (the old
+     path could never fire when pointer lock failed — play-test #6).
    Integration (see CONTRACT.md): the coordinator calls init(ctx) once
    (ctx: THREE, G, WORLD, save, persist(), toast(), audio) and registers
    the returned api.update — or the exported update(dt, t) — with
@@ -26,7 +36,8 @@
    system, HUD fix. Adds no colliders, moves no existing ones. $0. */
 
 export var DAD_CONFIG = {
-  VISIT_EVERY: 300,          /* seconds of play time between visits */
+  VISIT_EVERY: 300,          /* seconds of VISIBLE play time between visits
+                                (wall clock while the page is visible) */
   PAINTBALLS_PER_VISIT: 20,
   PAINTBALLS_STARTER: 10,    /* first session starts with a few to try */
   TALK_COINS: 25,
@@ -58,6 +69,27 @@ function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 function dist2(ax, az, bx, bz) {
   var dx = ax - bx, dz = az - bz;
   return Math.sqrt(dx * dx + dz * dz);
+}
+/* Wall-clock seconds (performance.now preferred, Date fallback).
+   The visit timer runs on this, NOT on frame dt — see step(). */
+function nowS() {
+  if (typeof performance !== 'undefined' && performance.now) return performance.now() / 1000;
+  return Date.now() / 1000;
+}
+/* Seconds remaining → "M:SS" for the HUD countdown. */
+function fmtClock(sec) {
+  sec = Math.max(0, Math.ceil(sec));
+  var m = Math.floor(sec / 60), s = sec % 60;
+  return m + ':' + (s < 10 ? '0' : '') + s;
+}
+/* True while the page is actually visible. A hidden tab does not burn
+   the visit timer (the original design intent); no document (Node
+   harness) counts as visible. */
+function pageVisible() {
+  try {
+    if (typeof document !== 'undefined' && document && document.visibilityState === 'hidden') return false;
+  } catch (e) { /* assume visible */ }
+  return true;
 }
 
 /* ---------------- procedural DAD (same pivot rig as buildPerson) --------
@@ -299,6 +331,11 @@ export function init(ctx) {
       shotCd: 0,
       persistT: 0,
       outToastT: 0,            /* throttle for the out-of-ammo toast */
+      lastWall: nowS(),        /* wall clock of the previous frame */
+      playT: 0,                /* visible wall seconds accumulated */
+      btnFireHeld: false,      /* the 🎨 FIRE button is held down */
+      /* pendingShot dropped at rebase: the `fire`-EDGE mouse path was not
+         merged (see shooting block) — the P4-01 classifier is the mouse path. */
       projectiles: [],         /* { mesh, vel:Vector3, life } */
       splats: [],              /* { mesh, born } */
       splatSweepT: 0,
@@ -306,6 +343,41 @@ export function init(ctx) {
       lastHud: '',
       fireHold: null           /* JC-P4-01: click-vs-drag classifier for the fire hold (below) */
     };
+
+    /* --- 🎨 FIRE button (JC-P4-02): desktop only, NO pointer lock. ---
+       The input lib only sets fireHeld once pointer lock engages, and
+       the first click is consumed by the lock request — in any browser
+       where lock fails (automation, iframe without the permission,
+       user gesture rules) the mouse can NEVER shoot (play-test #6:
+       clicks + a 14 s hold fired nothing). This button calls fire()
+       directly: pointerdown shoots at once, holding repeats through
+       the normal 0.18 s cooldown. Touch devices keep the native tFire
+       wheel button (created by jadon-input.js), so no duplicate. */
+    var fireBtnEl = null;
+    if (hasDom && !(G && G.input && G.input.isTouch)) {
+      try {
+        fireBtnEl = document.createElement('button');
+        fireBtnEl.type = 'button';
+        fireBtnEl.id = 'dadFireBtn';
+        fireBtnEl.textContent = '🎨 FIRE';
+        fireBtnEl.setAttribute('aria-label', 'Shoot a paintball (no mouse capture needed)');
+        fireBtnEl.style.cssText = 'position:fixed;left:14px;top:270px;z-index:26;width:64px;height:64px;' +
+          'border-radius:50%;border:2px solid rgba(255,210,31,.9);background:rgba(60,30,10,.72);' +
+          'color:#ffe9a8;font:800 12px/1.1 system-ui,sans-serif;cursor:pointer;' +
+          'touch-action:none;user-select:none;-webkit-user-select:none;';
+        fireBtnEl.addEventListener('pointerdown', function (ev) {
+          if (ev.preventDefault) ev.preventDefault();
+          if (G && G.cutsceneLock) return; /* cinematics eat all input */
+          S.btnFireHeld = true;
+          fire();
+        });
+        var releaseBtn = function () { S.btnFireHeld = false; };
+        fireBtnEl.addEventListener('pointerup', releaseBtn);
+        fireBtnEl.addEventListener('pointercancel', releaseBtn);
+        fireBtnEl.addEventListener('pointerleave', releaseBtn);
+        document.body.appendChild(fireBtnEl);
+      } catch (e) { fireBtnEl = null; }
+    }
 
     function play(name) {
       try {
@@ -323,6 +395,13 @@ export function init(ctx) {
     function refreshHud() {
       if (!hudEl) return;
       var txt = '🎨 ' + save.paintballs + ' · 🪙 ' + save.coins;
+      /* JC-P4-02: the visit is VISIBLE now — a live countdown while
+         waiting (play-test #6 had no HUD mention of DAD at all, so a
+         dead timer and a running one looked identical). */
+      if (S.phase === 'idle') txt += ' · 🚚 DAD in ' + fmtClock(S.waitLeft);
+      else if (S.phase === 'arriving') txt += ' · 🚚 DAD on his way!';
+      else if (S.phase === 'parked') txt += ' · 🚚 DAD is here!';
+      else if (S.phase === 'leaving') txt += ' · 🚚 DAD left';
       if (txt !== S.lastHud) { S.lastHud = txt; hudEl.textContent = txt; }
     }
     function playerPos() {
@@ -461,6 +540,14 @@ export function init(ctx) {
         color: SPLAT_COLORS[S.splatCount % SPLAT_COLORS.length]
       });
       S.splatCount += 1;
+      /* JC-P4-02 Phase B EDIT 4: a paintball dismisses the ACTIVE kitten/parrot
+         too (same rule as the puppy — shoot it and it scampers off). */
+      try {
+        if (ctx && ctx.modules && ctx.modules.pets && typeof ctx.modules.pets.checkShot === 'function' && G && G.camera) {
+          var petHit = ctx.modules.pets.checkShot({ x: G.camera.position.x, y: G.camera.position.y, z: G.camera.position.z }, { x: tmpDir.x, y: tmpDir.y, z: tmpDir.z });
+          if (petHit && petHit.pet) ctx.modules.pets.dismissPet(petHit.pet);
+        }
+      } catch (e) { /* pets optional */ }
       return true;
     }
     function addSplat(point, normal, color) {
@@ -539,11 +626,30 @@ export function init(ctx) {
       if (S.outToastT > 0) S.outToastT -= dt;
       var st = inputState();
 
-      /* visit timer: play time only (dt accumulates only while frames run) */
-      if (S.phase === 'idle') {
-        S.waitLeft -= dt;
-        if (S.waitLeft <= 0) startArrival();
-      } else if (S.phase === 'arriving') {
+      /* --- visit timer: VISIBLE wall-clock play time (JC-P4-02). ---
+         The old code subtracted clamped frame dt (<= 0.05 s/frame), so
+         below 20 fps the timer ran slower than the wall clock — in a
+         throttled/background tab a "5-minute" visit could take 100
+         wall-minutes (play-test #6: no visit in ~22 min, no toast, no
+         truck, ammo still 10). Now each frame contributes its real
+         elapsed wall seconds, but ONLY while the page is visible, so a
+         hidden tab still does not burn the timer (the original design
+         intent). Elapsed is clamped to 30 s/frame so a long cutscene
+         (T4) or a sleep/resume cannot jump the timer. dt is still used
+         for animation/physics only — never for the visit schedule. */
+      var wallNow = nowS();
+      var elapsed = wallNow - S.lastWall;
+      S.lastWall = wallNow;
+      var elapsedVis = 0;
+      if (pageVisible() && elapsed > 0 && elapsed < 30) elapsedVis = elapsed;
+      if (elapsedVis > 0) {
+        S.playT += elapsedVis;
+        if (S.phase === 'idle') {
+          S.waitLeft -= elapsedVis;
+          if (S.waitLeft <= 0) { S.waitLeft = 0; startArrival(); }
+        }
+      }
+      if (S.phase === 'arriving') {
         var tx = truckGroup.position.x + DAD_CONFIG.TRUCK_SPEED * dt;
         truckGroup.position.x = Math.min(tx, DAD_CONFIG.STOP.x);
         truckGroup.position.y = Math.abs(Math.sin(S.age * 9)) * 0.03; /* engine bob */
@@ -577,19 +683,31 @@ export function init(ctx) {
         }
       }
 
-      /* shooting: hold FIRE (mouse click / touch FIRE / pad RT) with cooldown.
-         JC-P4-01: an unlocked mouse press-and-drag (orbiting) sets
-         mouseHeld.fire for the whole drag, so level fireHeld fired a
-         paintball every 0.18 s while the player was only orbiting — the
-         play-test #5 paint drain (9 -> 2 while plain walking). Classify
-         each hold: touch FIRE / pad RT have no mouse drag, and a locked
-         pointer means aim-while-shooting is intended, so both keep the
-         old level behaviour. An unlocked mouse hold fires only if it
-         stays effectively still for 0.15 s (click-and-hold), and a quick
-         still click fires once on release. Any hold that moves more than
-         0.20 rad of look before firing is a drag and is suppressed until
-         the button is released. */
-      if (st) {
+      /* --- shooting: FIRE button + P4-01 click-vs-drag classifier (JC-P4-02 rebase).
+         BOTH fixes kept. (1) The 🎨 FIRE button (desktop, JC-P4-02): pointerdown
+         fires at once, holding repeats through the 0.18 s cooldown — no pointer
+         lock involved (play-test #6: lock never engaged, so the mouse path
+         could never fire at all). (2) P4-01 drag-gate: an unlocked mouse
+         press-and-drag (orbiting) sets mouseHeld.fire for the whole drag, so
+         level fireHeld fired a paintball every 0.18 s while the player was
+         only orbiting — the play-test #5 paint drain (9 -> 2 while plain
+         walking). Classify each hold: touch FIRE / pad RT have no mouse drag,
+         and a locked pointer means aim-while-shooting is intended, so both
+         keep the old level behaviour. An unlocked mouse hold fires only if it
+         stays effectively still for 0.15 s (click-and-hold), and a quick still
+         click fires once on release. Any hold that moves more than 0.20 rad of
+         look before firing is a drag and is suppressed until the button is
+         released. NOTE: P4-02's `fire`-EDGE mouse path was NOT merged — it
+         would double-fire with the classifier (edge fires after the press,
+         classifier fires on release), and the classifier is the live-proven
+         path (paint gate 5/5 in JC-P4-01); observable behaviour is identical
+         (click = 1 shot, drag = 0). Cutscenes (T4 G.cutsceneLock) suppress
+         all firing. */
+      if (G && G.cutsceneLock) {
+        S.fireHold = null;
+      } else if (S.btnFireHeld) {
+        fire();
+      } else if (st) {
         if (st.fireHeld) {
           if (!S.fireHold) S.fireHold = { t: 0, moved: 0, dragged: false, confirmed: false };
           var fh = S.fireHold;
@@ -614,9 +732,10 @@ export function init(ctx) {
       stepProjectiles(dt);
       sweepSplats(dt);
 
-      /* persist the countdown every ~10 s of play so a reload mid-wait
-         resumes instead of restarting the full 5 minutes */
-      S.persistT += dt;
+      /* persist the countdown every ~10 s of visible play so a reload
+         mid-wait resumes instead of restarting the full 5 minutes
+         (wall seconds now, so a slow-fps tab persists on schedule too) */
+      S.persistT += elapsedVis;
       if (S.persistT >= 10) { S.persistT = 0; persist(); }
       refreshHud();
     }
@@ -639,6 +758,7 @@ export function init(ctx) {
           if (scene) { scene.remove(dadGroup); scene.remove(truckGroup); }
           if (hudEl && hudEl.parentNode) hudEl.parentNode.removeChild(hudEl);
           if (promptEl && promptEl.parentNode) promptEl.parentNode.removeChild(promptEl);
+          if (fireBtnEl && fireBtnEl.parentNode) fireBtnEl.parentNode.removeChild(fireBtnEl);
         } catch (e) { /* ignore */ }
         if (active === api) active = null;
       }

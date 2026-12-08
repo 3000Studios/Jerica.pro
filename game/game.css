@@ -84,5 +84,135 @@ body.hud-clean #jerica-shop, body.hud-clean #jerica-customize,
 body.hud-clean #apt-decorate, body.hud-clean #apt-decorate-toggle,
 body.hud-clean #dadHud, body.hud-clean #dadPrompt,
 body.hud-clean #puppyBubble, body.hud-clean #webBtn,
+body.hud-clean #dadFireBtn,
 body.hud-clean #jerica-shopbtn, body.hud-clean #jerica-coins,
 body.hud-clean #jerica-customizebtn { display: none !important; }
+
+/* ---- JC-P4-02 Job 1a (dialog fix): dialog styles live HERE ---- */
+/* ROOT CAUSE: the Shop / Dress Up / Phone dialogs used to get ALL of
+   their positioning from <style> elements injected by phone.js /
+   shop.js / customize.js at open time. The live CSP in _headers says
+   "style-src 'self'" (no 'unsafe-inline'), so the browser REFUSES those
+   injected <style> blocks: the dialog elements land in the DOM
+   unstyled, as static blocks underneath the opaque fixed #game shell,
+   invisible and unclickable (every hit-test lands on #game). The Help
+   dialog (.panel above) and the Decorate panel (apartment.js styles it
+   through element.style, i.e. the CSSOM) keep working because neither
+   depends on an injected <style> element. FIX: the three dialog style
+   blocks below are moved VERBATIM from the JS modules into this linked
+   stylesheet, which style-src 'self' allows. The JS injection is
+   deleted (no CSP change). Do NOT move these rules back into JS. */
+
+/* --- Phone dialog (moved verbatim from game/phone.js PHONE_CSS) --- */
+#jerica-phone{position:fixed;z-index:60;right:18px;top:50%;transform:translateY(-50%) translateX(12px);
+width:min(380px,94vw);max-height:88vh;display:flex;flex-direction:column;border-radius:26px;
+background:linear-gradient(160deg,#141428,#0b0b18);border:2px solid #ff7fd4;
+box-shadow:0 0 0 6px #101018,0 0 34px rgba(255,127,212,.55),0 18px 50px rgba(0,0,0,.6);
+color:#f4f8ff;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;opacity:0;pointer-events:none;
+transition:opacity .18s ease,transform .18s ease;overflow:hidden}
+#jerica-phone.open{opacity:1;pointer-events:auto;transform:translateY(-50%) translateX(0)}
+#jerica-phone .ph-head{display:flex;align-items:center;gap:10px;padding:12px 14px 8px}
+#jerica-phone .ph-head h2{margin:0;font-size:18px;letter-spacing:.5px;flex:1}
+#jerica-phone .ph-head h2 span{color:#ff7fd4}
+#jerica-phone .ph-close{min-width:44px;min-height:44px;border-radius:12px;border:1px solid #ff7fd4;
+background:#241a2e;color:#fff;font-size:20px;cursor:pointer}
+#jerica-phone .ph-tabs{display:flex;flex-wrap:wrap;gap:6px;padding:4px 12px 10px}
+#jerica-phone .ph-tab{flex:1 1 30%;min-height:44px;border-radius:12px;border:1px solid #3a3a5e;
+background:#1c1c34;color:#dfe6ff;font-size:14px;font-weight:600;cursor:pointer;padding:8px 4px}
+#jerica-phone .ph-tab.active{background:#ff7fd4;border-color:#ff7fd4;color:#140410}
+#jerica-phone .ph-body{padding:2px 14px 16px;overflow-y:auto;font-size:15px;line-height:1.45}
+#jerica-phone .ph-body h3{margin:6px 0 8px;font-size:16px;color:#8ef1ff}
+#jerica-phone .ph-row{display:flex;justify-content:space-between;gap:10px;padding:9px 2px;border-bottom:1px solid #26264a}
+#jerica-phone .ph-row b{color:#ffd21f}
+#jerica-phone .ph-btn{display:block;width:100%;min-height:48px;margin:8px 0;border-radius:12px;
+border:1px solid #8ef1ff;background:#12303c;color:#dffaff;font-size:15px;font-weight:700;cursor:pointer}
+#jerica-phone .ph-btn.pink{border-color:#ff7fd4;background:#3a1630;color:#ffd7ef}
+#jerica-phone .ph-btn:disabled{opacity:.45;cursor:default}
+#jerica-phone .ph-note{color:#aab3d6;font-size:13px;margin:8px 0}
+#jerica-phone .ph-host{min-height:120px}
+#jerica-phone .ph-host:empty::after{content:"Loading…";color:#aab3d6}
+#jerica-phone canvas{width:100%;height:auto;display:block;border-radius:12px;border:1px solid #3a3a5e;background:#0a0a1a}
+#jerica-phone .ph-legend{font-size:13px;color:#aab3d6;margin-top:8px}
+#jerica-phone .ph-legend b{color:#f4f8ff}
+#jerica-phonebtn{margin-left:6px}
+@media (max-width:640px){#jerica-phone{right:8px;left:8px;width:auto;top:auto;bottom:10px;transform:translateY(8px);max-height:72vh}
+#jerica-phone.open{transform:translateY(0)}}
+
+/* --- Shop dialog (moved verbatim from game/shop.js styleTag) --- */
+#jerica-shop{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);
+width:min(680px,calc(100vw - 20px));max-height:min(78vh,640px);overflow:auto;
+background:#14102a;color:#fff;border:2px solid #ff5da2;border-radius:18px;
+box-shadow:0 12px 40px rgba(0,0,0,.55);z-index:60;padding:14px;}
+.jshop-root{color:#fff;font-family:inherit;}
+.jshop-root h2{margin:0 0 4px;font-size:22px;}
+.jshop-root .shop-sub{color:#ffd9f2;font-size:13px;margin:0 0 10px;}
+.jshop-root .shop-head{display:flex;justify-content:space-between;align-items:center;gap:8px;}
+.jshop-root .shop-coins{background:#ff5da2;border-radius:999px;padding:8px 14px;font-weight:700;font-size:16px;white-space:nowrap;}
+.jshop-root .shop-tabs{display:flex;gap:8px;margin:8px 0 12px;flex-wrap:wrap;}
+.jshop-root .shop-tab{min-height:48px;min-width:64px;padding:10px 16px;border-radius:999px;border:2px solid #7b2fbe;background:#241b3d;color:#fff;font-size:15px;font-weight:700;cursor:pointer;}
+.jshop-root .shop-tab[aria-pressed="true"]{background:#ff5da2;border-color:#fff;}
+.jshop-root .shop-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;}
+.jshop-root .shop-card{background:#241b3d;border:2px solid #7b2fbe;border-radius:14px;padding:12px;text-align:center;}
+.jshop-root .shop-card .em{font-size:34px;line-height:1;}
+.jshop-root .shop-card .nm{font-weight:700;margin:6px 0 2px;font-size:15px;}
+.jshop-root .shop-card .ds{font-size:12px;color:#cdb8e8;min-height:30px;}
+.jshop-root .shop-card .pr{font-weight:700;color:#ffd21f;margin:6px 0;}
+.jshop-root .shop-btn{min-height:48px;width:100%;padding:10px;border-radius:12px;border:0;background:#ff5da2;color:#fff;font-size:16px;font-weight:800;cursor:pointer;}
+.jshop-root .shop-btn:disabled{background:#55506b;cursor:default;}
+.jshop-root .shop-btn.owned{background:#2fae6e;}
+.jshop-root .shop-close{min-height:48px;min-width:48px;padding:10px 16px;border-radius:12px;border:2px solid #fff;background:transparent;color:#fff;font-size:16px;font-weight:800;cursor:pointer;}
+.jshop-root .shop-foot{font-size:12px;color:#cdb8e8;margin:12px 0 0;text-align:center;}
+.jshop-root .shop-msg{min-height:20px;font-weight:700;color:#ffd21f;margin:4px 0;}
+#jerica-shopbtn{min-height:44px;}
+#jerica-coins{font-weight:800;color:#ffd21f;}
+
+/* --- Dress Up dialog (moved verbatim from game/customize.js styleTag) --- */
+#jerica-customize{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);
+width:min(680px,calc(100vw - 20px));max-height:min(78vh,640px);overflow:auto;
+background:#14102a;color:#fff;border:2px solid #ff5da2;border-radius:18px;
+box-shadow:0 12px 40px rgba(0,0,0,.55);z-index:60;padding:14px;}
+.jcustom-root{color:#fff;font-family:inherit;}
+.jcustom-root h2{margin:0 0 4px;font-size:22px;}
+.jcustom-root .cus-sub{color:#ffd9f2;font-size:13px;margin:0 0 10px;}
+.jcustom-root .cus-head{display:flex;justify-content:space-between;align-items:center;gap:8px;}
+.jcustom-root .cus-coins{background:#ff5da2;border-radius:999px;padding:8px 14px;font-weight:700;font-size:16px;white-space:nowrap;}
+.jcustom-root .cus-tabs{display:flex;gap:8px;margin:8px 0 12px;flex-wrap:wrap;}
+.jcustom-root .cus-tab{min-height:48px;min-width:64px;padding:10px 16px;border-radius:999px;border:2px solid #7b2fbe;background:#241b3d;color:#fff;font-size:15px;font-weight:700;cursor:pointer;}
+.jcustom-root .cus-tab[aria-pressed="true"]{background:#ff5da2;border-color:#fff;}
+.jcustom-root .cus-sec{font-size:16px;font-weight:800;margin:14px 0 8px;color:#ffd9f2;}
+.jcustom-root .cus-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;}
+.jcustom-root .cus-card{background:#241b3d;border:2px solid #7b2fbe;border-radius:14px;padding:12px;text-align:center;}
+.jcustom-root .cus-card.wearing{border-color:#ffd21f;box-shadow:0 0 0 2px #ffd21f;}
+.jcustom-root .cus-card .em{font-size:34px;line-height:1;}
+.jcustom-root .cus-card .sw{width:34px;height:34px;border-radius:50%;margin:0 auto;border:2px solid #fff;}
+.jcustom-root .cus-card .nm{font-weight:700;margin:6px 0 2px;font-size:15px;}
+.jcustom-root .cus-card .pr{font-weight:700;color:#ffd21f;margin:6px 0;}
+.jcustom-root .cus-btn{min-height:48px;width:100%;padding:10px;border-radius:12px;border:0;background:#ff5da2;color:#fff;font-size:16px;font-weight:800;cursor:pointer;}
+.jcustom-root .cus-btn:disabled{background:#55506b;cursor:default;}
+.jcustom-root .cus-btn.worn{background:#2fae6e;}
+.jcustom-root .cus-close{min-height:48px;min-width:48px;padding:10px 16px;border-radius:12px;border:2px solid #fff;background:transparent;color:#fff;font-size:16px;font-weight:800;cursor:pointer;}
+.jcustom-root .cus-foot{font-size:12px;color:#cdb8e8;margin:12px 0 0;text-align:center;}
+.jcustom-root .cus-msg{min-height:20px;font-weight:700;color:#ffd21f;margin:4px 0;}
+.jcustom-root .cus-reset{min-height:48px;padding:10px 16px;border-radius:12px;border:2px solid #7b2fbe;background:#241b3d;color:#fff;font-size:15px;font-weight:700;cursor:pointer;margin-top:12px;width:100%;}
+#jerica-customizebtn{min-height:44px;}
+
+/* Map-tab legend dots (phone.js): fixed colours as classes — an inline
+   style="color:..." attribute would be refused by the same CSP. */
+#jerica-phone .lg-cafe{color:#ff7fd4}
+#jerica-phone .lg-plaza{color:#8ef1ff}
+#jerica-phone .lg-tower{color:#b78cff}
+#jerica-phone .lg-apt{color:#ffd21f}
+#jerica-phone .lg-climb{color:#7dff9e}
+#jerica-phone .lg-dad{color:#ff9f43}
+
+/* JC-P4-02 integration: shop counter panel styles (moved verbatim from shops.js ensureCss — the live CSP style-src 'self' refuses injected <style>). */
+.jshopcounter{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:60;width:min(92vw,430px);max-height:82vh;overflow:auto;background:#fff;border:4px solid #ff5da2;border-radius:20px;padding:16px;box-shadow:0 12px 40px rgba(0,0,0,.45);font-family:system-ui,sans-serif;color:#140410}.jshopcounter h2{margin:0 0 2px;font-size:22px}.jshopcounter .sc-sub{margin:0 0 10px;color:#666;font-size:14px}.jshopcounter .sc-coins{background:#ff5da2;color:#fff;border-radius:999px;padding:6px 12px;font-weight:700;display:inline-block;margin-bottom:10px}.jshopcounter .sc-item{display:flex;gap:10px;align-items:center;border:1px solid #eee;border-radius:12px;padding:8px;margin-bottom:8px}.jshopcounter .sc-emoji{font-size:28px}.jshopcounter .sc-name{font-weight:700}.jshopcounter .sc-desc{font-size:13px;color:#666}.jshopcounter .sc-buy{margin-left:auto;min-width:76px;padding:8px 10px;border-radius:999px;border:0;background:#ff5da2;color:#fff;font-weight:700;cursor:pointer}.jshopcounter .sc-buy:disabled{background:#ccc;cursor:default}.jshopcounter .sc-msg{min-height:20px;font-weight:700;color:#c2185b;margin:6px 0}.jshopcounter .sc-close{width:100%;padding:10px;border-radius:999px;border:0;background:#eee;font-weight:700;cursor:pointer}
+
+/* JC-P4-02 integration: life-missions list styles (moved verbatim from missions-life.js ensureCss). */
+.jmissions{font-family:system-ui,sans-serif;color:#140410}.jmissions .jm-row{border:1px solid #eee;border-radius:12px;padding:8px 10px;margin-bottom:8px;background:#fff}.jmissions .jm-row.done{background:#e8ffe8;border-color:#7fd47f}.jmissions .jm-title{font-weight:700}.jmissions .jm-text{font-size:13px;color:#555;margin:2px 0}.jmissions .jm-meta{font-size:13px;font-weight:700;color:#c2185b}.jmissions .jm-bar{height:8px;border-radius:99px;background:#eee;overflow:hidden;margin-top:4px}.jmissions .jm-fill{height:100%;background:#ff5da2}#missionsLifePanel{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:60;width:min(92vw,430px);max-height:82vh;overflow:auto;background:#fff;border:4px solid #ff5da2;border-radius:20px;padding:16px;box-shadow:0 12px 40px rgba(0,0,0,.45)}#missionsLifePanel h2{margin:0 0 10px;font-size:22px;font-family:system-ui,sans-serif}#missionsLifePanel .jm-close{width:100%;padding:10px;border-radius:999px;border:0;background:#eee;font-weight:700;cursor:pointer;margin-top:6px}
+
+/* JC-P4-02 integration: Friends panel styles (moved verbatim from multiplayer.js ensureStyle). */
+#jerica-friends{position:fixed;right:12px;bottom:76px;width:300px;max-width:calc(100vw - 24px);background:#14142b;color:#f4f8ff;border:2px solid #ff5da2;border-radius:16px;padding:14px;z-index:60;font-family:inherit;box-shadow:0 8px 30px rgba(0,0,0,.5)}#jerica-friends h2{margin:0 0 8px;font-size:18px;color:#ff8ad2}#jerica-friends .fr-status{margin:0 0 10px;font-size:14px;line-height:1.4}#jerica-friends .fr-code{font-size:28px;letter-spacing:4px;text-align:center;background:#0a0a1a;border:1px dashed #ff5da2;border-radius:10px;padding:8px;margin:8px 0;cursor:pointer}#jerica-friends label{display:block;font-size:13px;margin:8px 0 4px;color:#cfd6ff}#jerica-friends select,#jerica-friends input{width:100%;box-sizing:border-box;padding:9px;border-radius:10px;border:1px solid #3a3a5e;background:#0a0a1a;color:#f4f8ff;font-size:15px}#jerica-friends .fr-swatches{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}#jerica-friends .fr-sw{width:26px;height:26px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0}#jerica-friends .fr-sw.on{border-color:#fff;transform:scale(1.15)}#jerica-friends .fr-row{display:flex;gap:8px;margin-top:10px}#jerica-friends .fr-btn{flex:1;padding:10px;border-radius:12px;border:0;font-size:15px;font-weight:700;cursor:pointer}#jerica-friends .fr-btn.go{background:#ff5da2;color:#140410}#jerica-friends .fr-btn.ghost{background:#23234a;color:#f4f8ff}#jerica-friends .fr-note{font-size:12px;color:#9aa3c7;margin:10px 0 0;line-height:1.4}#jerica-friends .fr-close{position:absolute;top:8px;right:10px;background:none;border:0;color:#9aa3c7;font-size:18px;cursor:pointer}
+
+/* JC-P4-02 rebase: cars drive-prompt styles (moved verbatim from cars.js ensureDom). The live CSP style-src 'self' refuses injected <style> elements, so the prompt/hint were unstyled — same bug class as the dialogs. */
+#carsPrompt{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:40;display:none;padding:10px 18px;border-radius:999px;border:2px solid #ff5da2;background:rgba(8,11,22,.88);color:#fff;font:700 15px system-ui,sans-serif;cursor:pointer;box-shadow:0 4px 18px rgba(0,0,0,.5);white-space:nowrap}#carsPrompt.show{display:block}#carsHint{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:40;display:none;padding:8px 14px;border-radius:999px;background:rgba(8,11,22,.75);color:#cfe6ff;font:600 13px system-ui,sans-serif;pointer-events:none;white-space:nowrap}#carsHint.show{display:block}

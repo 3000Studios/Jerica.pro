@@ -54,7 +54,14 @@ var _shopHosted = false;  /* true once openShop was called for this visit */
 var _customHosted = false;
 var _quality = 'medium';  /* last quality level the user picked here */
 var _sfxMuted = false;
-var _styleDone = false;
+
+/* JC-P4-02 Job 1a: the phone's styles used to live in a PHONE_CSS array
+   injected as a <style> element by injectStyle(). The live CSP
+   (style-src 'self', no 'unsafe-inline') refuses injected <style>
+   blocks, so the phone landed in the DOM unstyled — invisible under
+   the #game shell, every button "covered". The rules moved VERBATIM
+   into /game/game.css (a linked stylesheet, allowed by the CSP) and
+   the injection is deleted. Do NOT move them back into JS. */
 
 /* ------------------------------------------------------------------ */
 /* small safe helpers                                                  */
@@ -153,53 +160,9 @@ function buildPhoneProp() {
 /* DOM: styles + overlay                                               */
 /* ------------------------------------------------------------------ */
 
-var PHONE_CSS = [
-  '#jerica-phone{position:fixed;z-index:60;right:18px;top:50%;transform:translateY(-50%) translateX(12px);',
-  'width:min(380px,94vw);max-height:88vh;display:flex;flex-direction:column;border-radius:26px;',
-  'background:linear-gradient(160deg,#141428,#0b0b18);border:2px solid #ff7fd4;',
-  'box-shadow:0 0 0 6px #101018,0 0 34px rgba(255,127,212,.55),0 18px 50px rgba(0,0,0,.6);',
-  'color:#f4f8ff;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;opacity:0;pointer-events:none;',
-  'transition:opacity .18s ease,transform .18s ease;overflow:hidden}',
-  '#jerica-phone.open{opacity:1;pointer-events:auto;transform:translateY(-50%) translateX(0)}',
-  '#jerica-phone .ph-head{display:flex;align-items:center;gap:10px;padding:12px 14px 8px}',
-  '#jerica-phone .ph-head h2{margin:0;font-size:18px;letter-spacing:.5px;flex:1}',
-  '#jerica-phone .ph-head h2 span{color:#ff7fd4}',
-  '#jerica-phone .ph-close{min-width:44px;min-height:44px;border-radius:12px;border:1px solid #ff7fd4;',
-  'background:#241a2e;color:#fff;font-size:20px;cursor:pointer}',
-  '#jerica-phone .ph-tabs{display:flex;flex-wrap:wrap;gap:6px;padding:4px 12px 10px}',
-  '#jerica-phone .ph-tab{flex:1 1 30%;min-height:44px;border-radius:12px;border:1px solid #3a3a5e;',
-  'background:#1c1c34;color:#dfe6ff;font-size:14px;font-weight:600;cursor:pointer;padding:8px 4px}',
-  '#jerica-phone .ph-tab.active{background:#ff7fd4;border-color:#ff7fd4;color:#140410}',
-  '#jerica-phone .ph-body{padding:2px 14px 16px;overflow-y:auto;font-size:15px;line-height:1.45}',
-  '#jerica-phone .ph-body h3{margin:6px 0 8px;font-size:16px;color:#8ef1ff}',
-  '#jerica-phone .ph-row{display:flex;justify-content:space-between;gap:10px;padding:9px 2px;border-bottom:1px solid #26264a}',
-  '#jerica-phone .ph-row b{color:#ffd21f}',
-  '#jerica-phone .ph-btn{display:block;width:100%;min-height:48px;margin:8px 0;border-radius:12px;',
-  'border:1px solid #8ef1ff;background:#12303c;color:#dffaff;font-size:15px;font-weight:700;cursor:pointer}',
-  '#jerica-phone .ph-btn.pink{border-color:#ff7fd4;background:#3a1630;color:#ffd7ef}',
-  '#jerica-phone .ph-btn:disabled{opacity:.45;cursor:default}',
-  '#jerica-phone .ph-note{color:#aab3d6;font-size:13px;margin:8px 0}',
-  '#jerica-phone .ph-host{min-height:120px}',
-  '#jerica-phone .ph-host:empty::after{content:"Loading…";color:#aab3d6}',
-  '#jerica-phone canvas{width:100%;height:auto;display:block;border-radius:12px;border:1px solid #3a3a5e;background:#0a0a1a}',
-  '#jerica-phone .ph-legend{font-size:13px;color:#aab3d6;margin-top:8px}',
-  '#jerica-phone .ph-legend b{color:#f4f8ff}',
-  '#jerica-phonebtn{margin-left:6px}',
-  '@media (max-width:640px){#jerica-phone{right:8px;left:8px;width:auto;top:auto;bottom:10px;transform:translateY(8px);max-height:72vh}',
-  '#jerica-phone.open{transform:translateY(0)}}'
-].join('\n');
+/* (PHONE_CSS deleted — JC-P4-02 Job 1a: styles now in /game/game.css; see note above.) */
 
-function injectStyle() {
-  if (!hasDom() || _styleDone) return;
-  try {
-    if (document.getElementById('jerica-phone-css')) { _styleDone = true; return; }
-    var st = document.createElement('style');
-    st.id = 'jerica-phone-css';
-    st.textContent = PHONE_CSS;
-    document.head.appendChild(st);
-    _styleDone = true;
-  } catch (e) { /* unstyled phone still works */ }
-}
+/* (injectStyle deleted — JC-P4-02 Job 1a: injected <style> is refused by the live CSP.) */
 
 var TABS = [
   { id: 'map', label: '🗺️ Map' },
@@ -213,7 +176,6 @@ var TABS = [
 function buildDom() {
   if (!hasDom() || _root) return;
   try {
-    injectStyle();
     var root = document.createElement('section');
     root.id = 'jerica-phone';
     root.setAttribute('role', 'dialog');
@@ -613,12 +575,12 @@ function renderMapTab() {
   var hasApt = data.marks.some(function (mk) { return mk.id === 'apartment'; });
   var hasClimb = data.marks.some(function (mk) { return mk.id === 'climb'; });
   var hasDad = data.marks.some(function (mk) { return mk.id === 'dad'; });
-  var lines = ['<b>●</b> You &nbsp; <b style="color:#ff7fd4">●</b> Crystal Café &nbsp; <b style="color:#8ef1ff">●</b> Plaza &nbsp; <b style="color:#b78cff">●</b> Jerica Tower'];
-  if (hasApt) lines.push('<b style="color:#ffd21f">●</b> Apartment');
+  var lines = ['<b>●</b> You &nbsp; <b class="lg-cafe">●</b> Crystal Café &nbsp; <b class="lg-plaza">●</b> Plaza &nbsp; <b class="lg-tower">●</b> Jerica Tower'];
+  if (hasApt) lines.push('<b class="lg-apt">●</b> Apartment');
   else lines.push('Apartment marker appears once apartment.js publishes its location.');
-  if (hasClimb) lines.push('<b style="color:#7dff9e">●</b> Sky Climb Course');
+  if (hasClimb) lines.push('<b class="lg-climb">●</b> Sky Climb Course');
   else lines.push('Sky Climb Course marker appears once climb.js publishes its location.');
-  if (hasDad) lines.push('<b style="color:#ff9f43">●</b> DAD — live position');
+  if (hasDad) lines.push('<b class="lg-dad">●</b> DAD — live position');
   else lines.push('DAD has no fixed spot — he drives in every 5 minutes.');
   legend.innerHTML = lines.join('<br>');
   _content.appendChild(legend);
@@ -894,9 +856,12 @@ function onKeyDown(e) {
     }
     if (e.code === 'Escape' && _open) {
       /* Base step() opens the help panel on the menu (Escape) edge every
-         frame. Closing the phone here + hiding help in update() keeps
-         one keypress from opening help on top of the phone. */
+         frame, so one Escape press would close the phone AND pop help.
+         This listener runs on window in the capture phase, ahead of the
+         input module's bubble-phase keydown, so stopPropagation() here
+         keeps the menu edge from ever being raised for this press. */
       e.preventDefault();
+      e.stopPropagation();
       closePhone();
     }
   } catch (err) { /* keyboard must never throw */ }

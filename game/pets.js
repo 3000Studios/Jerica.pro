@@ -1,0 +1,488 @@
+/* MORE PETS — Jerica's City V12 (JC-P4-02 Phase B, LIFE).
+   The puppy was the start. Two more obtainable pets, same follow +
+   persist + dismiss rules as puppy.js:
+
+     🐱 Kitten — waits in Dreamland Park (Phase A district 'park';
+                 base V6 fallback: the quiet south-west lawn).
+     🦜 Parrot — waits in Animal Paradise (Phase A district 'animal';
+                 base V6 fallback: the south-east lawn).
+
+   PET-SLOT DECISION (documented here so the coordinator never has to
+   guess): ONE ACTIVE PET AT A TIME. The save keeps a collection —
+   save.pets = { owned: ['kitten', ...], active: 'kitten' | null } —
+   but only the ACTIVE pet follows Jerica. Winning a new pet swaps it
+   in; the previous pet goes home to its spot and can be re-won by
+   walking up to it again. The puppy keeps its own flag (save.puppy)
+   and its own module; the two systems cooperate:
+     - winning a kitten/parrot while the puppy follows calls
+       puppy.dismiss() (puppy goes home to the summit, re-winnable);
+     - if the puppy is won while a kitten/parrot is active, pets.js
+       parks its pet at home (it stays owned, just not following).
+   Dismiss rule (same as the puppy): a paintball or web hit makes the
+   active pet yelp, scamper off and despawn with a cartoon poof — no
+   harm shown. It stays OWNED; walk home and it follows again.
+   No collider, no movement blocking — pets never touch the base
+   game's colliders, boot, entry flow, cafe doorway or HUD.
+   ES module, Node-safe: THREE comes from ctx.THREE, every
+   document/window access is guarded, init() never throws. */
+
+export var WIN_RADIUS = 2.2;      /* metres from the pet to win it */
+export var FOLLOW_DIST = 2.4;     /* metres behind Jerica while following */
+export var BARK_MIN = 5;          /* seconds between idle sounds (min) */
+export var BARK_MAX = 9;          /* seconds between idle sounds (max) */
+export var WEB_HIT_RADIUS = 1.2;  /* webs splat radius that counts as a hit */
+export var SHOT_RANGE = 45;       /* paintball ray test range (metres) */
+export var PARROT_FLY_HEIGHT = 2.2; /* parrot hovers this high while following */
+
+export var PET_DEFS = [
+  {
+    id: 'kitten', name: 'Kitten', emoji: '🐱',
+    blurb: 'A tiny orange kitten waiting in Dreamland Park.',
+    district: { id: 'park', dx: 0, dz: 0 },
+    base: { x: -60, z: 60 },
+    color: '#f2a541', belly: '#fff2dc', dark: '#8a5a2b',
+    sound: 'meow', phrases: ['meow! pet me!', 'purrr…', 'meow meow!', 'pet me pleeeease!']
+  },
+  {
+    id: 'parrot', name: 'Parrot', emoji: '🦜',
+    blurb: 'A chatty green parrot waiting in Animal Paradise.',
+    district: { id: 'animal', dx: 0, dz: 0 },
+    base: { x: 60, z: 60 },
+    color: '#3fae5a', belly: '#ffd21f', dark: '#2a6a3a',
+    sound: 'squawk', phrases: ['squawk! hello!', 'pretty bird!', 'squawk squawk!', 'hello hello!']
+  }
+];
+
+export function petById(id) {
+  for (var i = 0; i < PET_DEFS.length; i++) if (PET_DEFS[i].id === id) return PET_DEFS[i];
+  return null;
+}
+
+var S = null; /* module state, created by init() */
+
+function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+function dist3(ax, ay, az, bx, by, bz) {
+  var dx = ax - bx, dy = ay - by, dz = az - bz;
+  return Math.sqrt(dx * dx + dy * dy + dz * dz);
+}
+function play(ctx, name) {
+  try { if (ctx && ctx.audio && typeof ctx.audio.play === 'function') ctx.audio.play(name); } catch (e) { /* audio optional */ }
+}
+function say(ctx, msg, ms) {
+  try { if (ctx && typeof ctx.toast === 'function') ctx.toast(msg, ms); } catch (e) { /* toast optional */ }
+}
+function persist(ctx) {
+  try { if (ctx && typeof ctx.persist === 'function') ctx.persist(); } catch (e) { /* persist optional */ }
+}
+
+export function ensurePetSave(ctx) {
+  var s = ctx && ctx.save ? ctx.save : null;
+  if (!s) return null;
+  if (!s.pets || typeof s.pets !== 'object') s.pets = { owned: [], active: null };
+  if (!Array.isArray(s.pets.owned)) s.pets.owned = [];
+  if (s.pets.active !== null && typeof s.pets.active !== 'string') s.pets.active = null;
+  return s.pets;
+}
+
+export function getActivePet(ctx) {
+  var p = ensurePetSave(ctx);
+  return p ? p.active : null;
+}
+
+export function isOwned(ctx, id) {
+  var p = ensurePetSave(ctx);
+  return !!p && p.owned.indexOf(id) !== -1;
+}
+
+export function isFollowing(ctx) {
+  if (!S) return false;
+  var active = getActivePet(ctx);
+  if (!active) return false;
+  var pet = S.pets[active];
+  return !!(pet && pet.state === 'following');
+}
+
+/* District lookup (same convention as shops.js / missions-life.js):
+   Phase A DISTRICTS via ctx.districts, else the V6 base spot. */
+export function findDistrict(ctx, id) {
+  var list = null;
+  try {
+    if (ctx) {
+      if (Array.isArray(ctx.districts)) list = ctx.districts;
+      else if (ctx.modules && Array.isArray(ctx.modules.districts)) list = ctx.modules.districts;
+      else if (ctx.WORLD && Array.isArray(ctx.WORLD.districts)) list = ctx.WORLD.districts;
+      else if (ctx.modules && ctx.modules.districts && Array.isArray(ctx.modules.districts.DISTRICTS)) list = ctx.modules.districts.DISTRICTS;
+    }
+  } catch (e) { /* lookup is a bonus */ }
+  if (!list) return null;
+  for (var i = 0; i < list.length; i++) if (list[i] && list[i].id === id) return list[i];
+  return null;
+}
+
+export function resolvePetHome(ctx, def) {
+  if (def.district) {
+    var d = findDistrict(ctx, def.district.id);
+    if (d && typeof d.cx === 'number' && typeof d.cz === 'number') {
+      return { x: d.cx + (def.district.dx || 0), z: d.cz + (def.district.dz || 0) };
+    }
+  }
+  return { x: def.base.x, z: def.base.z };
+}
+
+function playerPos(ctx) {
+  var G = ctx && ctx.G ? ctx.G : null;
+  if (G && G.player) {
+    return {
+      x: G.player.x || 0, y: G.player.y || 0, z: G.player.z || 0,
+      heading: G.player.heading || 0,
+      speed: Math.sqrt((G.player.vx || 0) * (G.player.vx || 0) + (G.player.vz || 0) * (G.player.vz || 0))
+    };
+  }
+  return null;
+}
+
+function puppyFollowing(ctx) {
+  try {
+    var p = ctx && ctx.modules ? ctx.modules.puppy : null;
+    if (p && typeof p.isFollowing === 'function') return !!p.isFollowing();
+    if (p && typeof p.isFollowing !== 'undefined') return !!p.isFollowing;
+  } catch (e) { /* puppy is optional */ }
+  return false;
+}
+
+/* ---- procedural pets (THREE only; skipped when absent) ---- */
+function mat(T3, color, rough) {
+  try { return new T3.MeshStandardMaterial({ color: color, roughness: rough == null ? 0.9 : rough }); }
+  catch (e) { return new T3.MeshBasicMaterial({ color: color }); }
+}
+function ball(T3, r, color, sx, sy, sz) {
+  var m = new T3.Mesh(new T3.SphereGeometry(r, 14, 10), mat(T3, color));
+  m.scale.set(sx || 1, sy || 1, sz || 1);
+  m.castShadow = true;
+  return m;
+}
+
+function buildKitten(T3, def) {
+  var g = new T3.Group();
+  g.name = 'pet-kitten';
+  var body = ball(T3, 0.22, def.color, 1, 0.85, 1.4);
+  body.position.set(0, 0.26, 0);
+  g.add(body);
+  var head = new T3.Group();
+  head.position.set(0, 0.42, 0.28);
+  var skull = ball(T3, 0.17, def.color, 1, 0.95, 0.95);
+  head.add(skull);
+  /* triangle ears */
+  [-1, 1].forEach(function (side) {
+    var ear = new T3.Mesh(new T3.ConeGeometry(0.07, 0.12, 4), mat(T3, def.color));
+    ear.position.set(0.09 * side, 0.16, 0);
+    ear.rotation.z = -0.2 * side;
+    ear.castShadow = true;
+    head.add(ear);
+  });
+  var nose = ball(T3, 0.03, '#ff7fa8', 1, 0.8, 0.8);
+  nose.position.set(0, -0.02, 0.16);
+  head.add(nose);
+  g.add(head);
+  g.userData.head = head;
+  /* tail: thin cylinder, angled up */
+  var tail = new T3.Mesh(new T3.CylinderGeometry(0.03, 0.045, 0.34, 8), mat(T3, def.color));
+  tail.position.set(0, 0.42, -0.32);
+  tail.rotation.x = -0.7;
+  tail.castShadow = true;
+  g.add(tail);
+  g.userData.tail = tail;
+  return g;
+}
+
+function buildParrot(T3, def) {
+  var g = new T3.Group();
+  g.name = 'pet-parrot';
+  var body = ball(T3, 0.2, def.color, 0.9, 1.15, 1.1);
+  body.position.set(0, 0.28, 0);
+  g.add(body);
+  var belly = ball(T3, 0.13, def.belly, 1, 1.1, 0.7);
+  belly.position.set(0, 0.26, 0.12);
+  g.add(belly);
+  var head = new T3.Group();
+  head.position.set(0, 0.55, 0.1);
+  head.add(ball(T3, 0.13, def.color, 1, 1, 1));
+  var beak = new T3.Mesh(new T3.ConeGeometry(0.05, 0.14, 8), mat(T3, '#ff9e2b'));
+  beak.position.set(0, -0.02, 0.16);
+  beak.rotation.x = Math.PI / 2;
+  head.add(beak);
+  g.add(head);
+  g.userData.head = head;
+  /* wings (flap while flying) */
+  var wings = [];
+  [-1, 1].forEach(function (side) {
+    var w = new T3.Mesh(new T3.BoxGeometry(0.34, 0.04, 0.2), mat(T3, def.dark));
+    w.position.set(0.24 * side, 0.34, 0);
+    w.castShadow = true;
+    g.add(w);
+    wings.push(w);
+  });
+  g.userData.wings = wings;
+  /* long tail feathers */
+  var tail = new T3.Mesh(new T3.BoxGeometry(0.1, 0.02, 0.4), mat(T3, def.dark));
+  tail.position.set(0, 0.16, -0.28);
+  tail.rotation.x = 0.4;
+  g.add(tail);
+  return g;
+}
+
+/* Speech bubble (DOM, puppy.js convention): the pet begs for pets. */
+function showBubble(ctx, pet, text) {
+  try {
+    if (typeof document === 'undefined') return;
+    var id = 'petBubble-' + pet.def.id;
+    var b = document.getElementById(id);
+    if (!b) {
+      b = document.createElement('div');
+      b.id = id;
+      b.style.cssText = 'position:fixed;left:50%;bottom:150px;transform:translateX(-50%);z-index:19;background:#fff;color:#140410;border:2px solid #ff5da2;border-radius:16px;padding:6px 12px;font:700 14px/1.4 system-ui,sans-serif;pointer-events:none;box-shadow:0 4px 16px rgba(0,0,0,.25)';
+      document.body.appendChild(b);
+    }
+    b.textContent = pet.def.emoji + ' ' + text;
+    b.style.display = 'block';
+    clearTimeout(b._h);
+    b._h = setTimeout(function () { b.style.display = 'none'; }, 2600);
+  } catch (e) { /* bubble is a bonus */ }
+}
+function hideBubble(pet) {
+  try {
+    if (typeof document === 'undefined') return;
+    var b = document.getElementById('petBubble-' + pet.def.id);
+    if (b) b.style.display = 'none';
+  } catch (e) { /* ignore */ }
+}
+
+/* Win a pet: owned + active, previous active pet goes home, the puppy
+   goes home too (one active pet at a time). Persists. */
+export function winPet(ctx, id) {
+  if (!S) return false;
+  var pet = S.pets[id];
+  var def = petById(id);
+  if (!pet || !def) return false;
+  var save = ensurePetSave(ctx);
+  if (!save) return false;
+  /* the puppy goes home first (one active pet at a time) */
+  try {
+    var pup = ctx && ctx.modules ? ctx.modules.puppy : null;
+    if (pup && typeof pup.dismiss === 'function' && puppyFollowing(ctx)) pup.dismiss();
+  } catch (e) { /* puppy is optional */ }
+  /* the previously active Phase B pet goes home */
+  if (save.active && save.active !== id && S.pets[save.active]) {
+    parkPet(ctx, save.active);
+  }
+  if (save.owned.indexOf(id) === -1) save.owned.push(id);
+  save.active = id;
+  pet.state = 'following';
+  pet.yelpT = 0;
+  persist(ctx);
+  play(ctx, 'coin');
+  say(ctx, def.emoji + ' You won the ' + def.name + '! It follows you now. 🎉', 5000);
+  showBubble(ctx, pet, def.phrases[0]);
+  return true;
+}
+
+/* Park a pet at home (still owned, just not following). */
+export function parkPet(ctx, id) {
+  if (!S) return false;
+  var pet = S.pets[id];
+  if (!pet) return false;
+  pet.state = 'home';
+  hideBubble(pet);
+  try {
+    if (pet.group) pet.group.position.set(pet.home.x, pet.home.y || 0, pet.home.z);
+  } catch (e) { /* mesh is a bonus */ }
+  var save = ensurePetSave(ctx);
+  if (save && save.active === id) { save.active = null; persist(ctx); }
+  return true;
+}
+
+/* Dismiss the ACTIVE pet with a cartoon poof (same rule as the
+   puppy: shot or webbed). It stays owned; walk home to win it back. */
+export function dismiss(ctx) {
+  if (!S) return false;
+  var active = getActivePet(ctx);
+  if (!active || !S.pets[active]) return false;
+  return dismissPet(ctx, active);
+}
+
+export function dismissPet(ctx, id) {
+  if (!S) return false;
+  var pet = S.pets[id];
+  if (!pet) return false;
+  var def = pet.def;
+  pet.state = 'dismissed';
+  pet.dismissT = 0.6; /* poof animation window */
+  hideBubble(pet);
+  play(ctx, 'poof');
+  say(ctx, def.emoji + ' The ' + def.name + ' scampered off! (It is safe — go say hi again at home.)', 4000);
+  var save = ensurePetSave(ctx);
+  if (save && save.active === id) { save.active = null; persist(ctx); }
+  return true;
+}
+
+/* Ray test for paintballs: does a shot from origin along dir hit the
+   ACTIVE pet? Same shape as puppy.js checkShot(). */
+export function checkShot(ctx, origin, dir) {
+  if (!S || !origin || !dir) return null;
+  var active = getActivePet(ctx);
+  if (!active) return null;
+  var pet = S.pets[active];
+  if (!pet || pet.state !== 'following' || !pet.group) return null;
+  var px = pet.group.position.x, py = pet.group.position.y + 0.3, pz = pet.group.position.z;
+  var dx = px - origin.x, dy = py - origin.y, dz = pz - origin.z;
+  var along = dx * dir.x + dy * dir.y + dz * dir.z;
+  if (along < 0 || along > SHOT_RANGE) return null;
+  var cx = origin.x + dir.x * along, cy = origin.y + dir.y * along, cz = origin.z + dir.z * along;
+  var d = dist3(px, py, pz, cx, cy, cz);
+  return d <= 1.0 ? { pet: active, dist: along } : null;
+}
+
+/* Web splat test: a web landing within WEB_HIT_RADIUS of the active
+   pet dismisses it (same as the puppy). */
+export function checkWebHit(ctx, x, y, z) {
+  if (!S) return null;
+  var active = getActivePet(ctx);
+  if (!active) return null;
+  var pet = S.pets[active];
+  if (!pet || pet.state !== 'following' || !pet.group) return null;
+  var d = dist3(pet.group.position.x, pet.group.position.y, pet.group.position.z, x, y || 0, z);
+  return d <= WEB_HIT_RADIUS ? { pet: active, dist: d } : null;
+}
+
+function step(dt, t) {
+  if (!S) return;
+  var ctx = S.ctx;
+  var pp = playerPos(ctx);
+  var save = ensurePetSave(ctx);
+  var active = save ? save.active : null;
+  /* Yield to the puppy: if the puppy is following, our pet parks at
+     home (one active pet at a time — the puppy won the slot). A short
+     no-win cooldown stops the pet parking and instantly re-winning in
+     the same frame and dismissing the puppy; the player can still win
+     it deliberately by walking up after the cooldown. */
+  if (active && puppyFollowing(ctx)) {
+    parkPet(ctx, active);
+    if (S.pets[active]) S.pets[active].noWinUntil = t + 1.5;
+    active = null;
+  }
+  Object.keys(S.pets).forEach(function (id) {
+    var pet = S.pets[id];
+    var def = pet.def;
+    if (!pet.group) return;
+    if (pet.state === 'dismissed') {
+      /* cartoon poof: shrink fast, then respawn at home */
+      pet.dismissT -= dt;
+      var k = Math.max(0.01, pet.dismissT / 0.6);
+      try { pet.group.scale.set(k, k, k); } catch (e) { /* ignore */ }
+      if (pet.dismissT <= 0) {
+        pet.state = 'home';
+        try {
+          pet.group.scale.set(1, 1, 1);
+          pet.group.position.set(pet.home.x, pet.home.y || 0, pet.home.z);
+        } catch (e) { /* ignore */ }
+      }
+      return;
+    }
+    if (pet.state === 'following') {
+      if (!pp) return;
+      /* trail behind Jerica */
+      var bx = pp.x - Math.sin(pp.heading) * FOLLOW_DIST;
+      var bz = pp.z - Math.cos(pp.heading) * FOLLOW_DIST;
+      var flyY = def.id === 'parrot' ? PARROT_FLY_HEIGHT : 0;
+      var cur = pet.group.position;
+      var ease = Math.min(1, dt * 6);
+      cur.x += (bx - cur.x) * ease;
+      cur.z += (bz - cur.z) * ease;
+      cur.y += (flyY - cur.y) * Math.min(1, dt * 3);
+      /* face Jerica */
+      try { pet.group.rotation.y = Math.atan2(pp.x - cur.x, pp.z - cur.z); } catch (e) { /* ignore */ }
+      /* idle motion: kitten tail wag + head tilt, parrot wing flap */
+      if (def.id === 'parrot' && pet.group.userData.wings) {
+        var flap = Math.sin(t * 14) * 0.55;
+        try {
+          pet.group.userData.wings[0].rotation.z = 0.3 + flap;
+          pet.group.userData.wings[1].rotation.z = -0.3 - flap;
+        } catch (e) { /* ignore */ }
+      } else if (pet.group.userData.tail) {
+        try { pet.group.userData.tail.rotation.y = Math.sin(t * 3) * 0.5; } catch (e) { /* ignore */ }
+      }
+      /* idle chatter on a loop */
+      pet.chatterT -= dt;
+      if (pet.chatterT <= 0) {
+        pet.chatterT = BARK_MIN + Math.random() * (BARK_MAX - BARK_MIN);
+        var phrase = def.phrases[Math.floor(Math.random() * def.phrases.length)];
+        showBubble(ctx, pet, phrase);
+        play(ctx, def.sound);
+      }
+      return;
+    }
+    /* home: idle at the home spot; win on approach — but never win
+       while the puppy holds the follow slot (otherwise the pet would
+       park and instantly re-win in the same frame and dismiss the
+       puppy; the player must win the puppy's slot deliberately by
+       walking up after the puppy is gone). */
+    if (pet.state === 'home') {
+      try {
+        pet.group.position.set(pet.home.x, pet.home.y || 0, pet.home.z);
+        pet.group.rotation.y += dt * 0.4; /* look around */
+      } catch (e) { /* ignore */ }
+      if (pp && t >= (pet.noWinUntil || 0)) {
+        var d = dist3(pp.x, pp.y, pp.z, pet.home.x, pet.home.y || 0, pet.home.z);
+        if (d <= WIN_RADIUS) winPet(ctx, id);
+      }
+    }
+  });
+}
+
+export function init(ctx) {
+  if (S) return S.api;
+  var pets = {};
+  var T3 = ctx && ctx.THREE ? ctx.THREE : null;
+  var scene = ctx && ctx.G ? ctx.G.scene : null;
+  PET_DEFS.forEach(function (def) {
+    var home = { x: def.base.x, z: def.base.z, y: 0 };
+    try { home = resolvePetHome(ctx, def); home.y = 0; } catch (e) { home = { x: def.base.x, z: def.base.z, y: 0 }; }
+    var pet = { def: def, home: home, state: 'home', group: null, chatterT: 3 + Math.random() * 3, dismissT: 0, noWinUntil: 0 };
+    try {
+      if (T3 && scene && typeof scene.add === 'function') {
+        pet.group = def.id === 'kitten' ? buildKitten(T3, def) : buildParrot(T3, def);
+        pet.group.position.set(home.x, 0, home.z);
+        scene.add(pet.group);
+      }
+    } catch (e) { pet.group = null; }
+    pets[def.id] = pet;
+  });
+  S = { ctx: ctx, pets: pets, api: null };
+  /* restore the active pet from the save (owned + active, and the
+     puppy is not currently following) */
+  try {
+    var save = ensurePetSave(ctx);
+    if (save && save.active && pets[save.active] && isOwned(ctx, save.active) && !puppyFollowing(ctx)) {
+      pets[save.active].state = 'following';
+    } else if (save && save.active && !isOwned(ctx, save.active)) {
+      save.active = null;
+    }
+  } catch (e) { /* restore is a bonus */ }
+  if (ctx && typeof ctx.registerUpdate === 'function') ctx.registerUpdate(step);
+  var api = {
+    update: step,
+    pets: pets,
+    active: function () { return getActivePet(ctx); },
+    isFollowing: function () { return isFollowing(ctx); },
+    win: function (id) { return winPet(ctx, id); },
+    dismiss: function () { return dismiss(ctx); },
+    dismissPet: function (id) { return dismissPet(ctx, id); },
+    park: function (id) { return parkPet(ctx, id); },
+    checkShot: function (o, d) { return checkShot(ctx, o, d); },
+    checkWebHit: function (x, y, z) { return checkWebHit(ctx, x, y, z); }
+  };
+  S.api = api;
+  return api;
+}
+
+export default { init: init, PET_DEFS: PET_DEFS, winPet: winPet, dismiss: dismiss, ensurePetSave: ensurePetSave, getActivePet: getActivePet };

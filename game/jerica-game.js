@@ -55,7 +55,15 @@
    Help panel DOM (#mediaStatus); (6) NaN-proof camera (sanitize
    Look/Pos, y floor 1.0, last-good snap-back). Colliders, door
    gap, VERSION, WORLD.half, fog, camera far, sky, initP306Modules,
-   refreshColliders, imports and all T1/T2/T3 code untouched. */
+   refreshColliders, imports and all T1/T2/T3 code untouched.
+   V12 (JC-P4-02 rebase onto P4-01 V11 HEAD c5433570): dialog fix (dialog
+   styles moved to game.css, shop/customize/phone ?v=2/?v=3), DAD merge —
+   P4-01 drag-gate + P4-02 wall-clock timer + HUD countdown + FIRE button
+   (dad ?v=3, phone/webs ?v=3), Phase B LIFE (shops, missions-life, pets,
+   tower) + Phase C multiplayer (PeerJS friend-code P2P), _headers peerjs
+   connect-src. Phase A districts/peds/traffic/cars untouched; the
+   DISTRICTS handoff below stays a guarded no-op (Phase B shops fall back
+   to V6 coordinates when ctx.districts is absent). */
 import * as THREE from '/lib/three.module.min.js';
 import { createInput } from '/lib/jadon/jadon-input.js';
 import { buildPerson } from '/lib/jadon/jadon-characters.js';
@@ -63,14 +71,19 @@ import { buildPerson } from '/lib/jadon/jadon-characters.js';
    no bare 'three'; CSP-safe like the three import above). */
 import * as AudioMod from '/game/audio.js?v=1';
 import * as ApartmentMod from '/game/apartment.js?v=1';
-import * as ShopMod from '/game/shop.js?v=1';
-import * as CustomizeMod from '/game/customize.js?v=1';
-import * as DadMod from '/game/dad.js?v=2'; /* JC-P4-01: paint drag-gate (orbit drags no longer spend ammo) */
+import * as ShopMod from '/game/shop.js?v=2'; /* JC-P4-02: dialog styles moved to game.css */
+import * as CustomizeMod from '/game/customize.js?v=2'; /* JC-P4-02: dialog styles moved to game.css */
+import * as DadMod from '/game/dad.js?v=3'; /* JC-P4-01 drag-gate + JC-P4-02 timer/countdown/FIRE button (rebase merge); ?v=3 because merged content differs from live ?v=2 */
 import * as GraphicsMod from '/game/graphics.js?v=1';
-import * as PhoneMod from '/game/phone.js?v=1';
-import * as WebsMod from '/game/webs.js?v=1';
+import * as PhoneMod from '/game/phone.js?v=3'; /* JC-P4-02: dialog styles moved to game.css (?v=3: content differs from live ?v=2) */
+import * as WebsMod from '/game/webs.js?v=3'; /* JC-P4-02 rebase: EDIT 4 pet check + WEB button moved (?v=3: content differs from live ?v=2) */
 import * as ClimbMod from '/game/climb.js?v=1';
 import * as PuppyMod from '/game/puppy.js?v=1';
+/* JC-P4-02 Phase B (LIFE): shops, life missions, more pets, tower interior. */
+import * as ShopsMod from '/game/shops.js?v=1';
+import * as MissionsLifeMod from '/game/missions-life.js?v=1';
+import * as PetsMod from '/game/pets.js?v=1';
+import * as TowerMod from '/game/tower.js?v=1';
 import * as HudMode from '/game/hud-mode.js?v=1';
 /* JC-BUILD T2 (fun systems): missions, Turbo Jeep + race, crystal
    shards, skateboard, Tower Light-Up event. */
@@ -99,7 +112,9 @@ import * as StoryMod from '/game/story.js?v=1';
 import * as DistrictsMod from '/game/districts.js?v=1';
 import * as PedsMod from '/game/peds.js?v=1';
 import * as TrafficMod from '/game/traffic.js?v=1';
-import * as CarsMod from '/game/cars.js?v=1';
+import * as CarsMod from '/game/cars.js?v=2'; /* JC-P4-02 rebase: Jeep display label renamed (content differs from live ?v=1) */
+/* JC-P4-02 Phase C (2-player friend-code multiplayer, PeerJS P2P). */
+import * as MultiplayerMod from '/game/multiplayer.js?v=1';
 
 /* ---------------- Jerica (rebranded protagonist spec) ---------------- */
 export var JERICA_SPEC = {
@@ -112,7 +127,7 @@ export var JERICA_SPEC = {
 };
 
 export var SAVE_KEY = 'jericas-city-save-v1';
-export var VERSION = 11; /* JC-P4-01: cafe fixes + paint gate + CSP + Phase A (rebased onto T5 HEAD); bump with every ?v= change on the game files */
+export var VERSION = 12; /* JC-P4-02 rebase: dialog fix + DAD timer/countdown/FIRE + Phase B LIFE + Phase C multiplayer, on P4-01 V11; bump with every ?v= change on the game files */
 
 /* ---------------- media slots (JC-P3-04) ----------------
    ONE config the media agent fills in. Empty string = procedural
@@ -2159,6 +2174,12 @@ function initP306Modules() {
     webs: null, dad: null, climb: null, puppy: null, graphics: null
   };
   G.p3 = { ctx: ctx, refreshColliders: refreshColliders };
+  /* JC-P4-02 Phase B: hand the Phase A district list to the life
+     modules (shops / missions / pets resolve district positions
+     from it; they fall back to V6 coordinates when it is absent). */
+  try {
+    if (typeof DISTRICTS !== 'undefined' && Array.isArray(DISTRICTS)) ctx.districts = DISTRICTS;
+  } catch (e) { /* districts are optional */ }
 
   /* 1. audio — first, so every later module can play sounds. init sets
      ctx.audio itself (SFX + 3000 Studios radio shuffle). */
@@ -2262,6 +2283,24 @@ function initP306Modules() {
      quality/music state. */
   safeP3('phone', function () { return PhoneMod.init(ctx); });
   ctx.modules.phone = PhoneMod;
+  /* 11. JC-P4-02 Phase B — LIFE: shops, life missions, more pets,
+     tower interior. Each init is safeP3-wrapped like the rest, so
+     one failing module never takes the game down. Order matters:
+     shops before missions-life (missions poll shop purchases),
+     pets after puppy (pets.js yields the follow slot to the puppy
+     when the puppy is active), tower last (it only teleports). */
+  var shops = safeP3('shops', function () { return ShopsMod.init(ctx); });
+  if (shops) { ctx.shops = shops; ctx.modules.shops = shops; }
+  var missionsLife = safeP3('missions-life', function () { return MissionsLifeMod.init(ctx); });
+  if (missionsLife) { ctx.missionsLife = missionsLife; ctx.modules.missionsLife = missionsLife; }
+  var pets = safeP3('pets', function () { return PetsMod.init(ctx); });
+  if (pets) { ctx.pets = pets; ctx.modules.pets = pets; }
+  var tower = safeP3('tower', function () { return TowerMod.init(ctx); });
+  if (tower) { ctx.tower = tower; ctx.modules.tower = tower; }
+  /* 12. JC-P4-02 Phase C multiplayer — after phone, so the Friends
+     HUD button lands next to the phone button. safeP3-guarded like every
+     other module: if init fails, solo play continues untouched. */
+  safeP3('multiplayer', function () { return MultiplayerMod.init(ctx); });
   /* Late meshes (apartment, climb course, DAD's truck) cast shadows too. */
   if (gfx && typeof gfx.refreshShadows === 'function') {
     safeP3('graphics-refresh', function () { gfx.refreshShadows(G.scene); return true; });

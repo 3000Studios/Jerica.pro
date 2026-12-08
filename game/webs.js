@@ -178,6 +178,14 @@ function reportHit(info) {
   for (i = 0; i < S.hitFns.length; i++) {
     try { S.hitFns[i](info); } catch (e) { /* never break the game */ }
   }
+  /* JC-P4-02 Phase B EDIT 4: a web splat dismisses the ACTIVE kitten/parrot
+     too (same rule as the puppy). */
+  try {
+    if (S.ctx && S.ctx.modules && S.ctx.modules.pets && typeof S.ctx.modules.pets.checkWebHit === 'function' && info && info.point) {
+      var petWeb = S.ctx.modules.pets.checkWebHit(info.point.x, info.point.y, info.point.z);
+      if (petWeb && petWeb.pet) S.ctx.modules.pets.dismissPet(petWeb.pet);
+    }
+  } catch (e) { /* pets optional */ }
 }
 
 /* ---- shooting ---- */
@@ -422,7 +430,11 @@ function makeTouchButton() {
     b.id = 'webBtn';
     b.textContent = '🕸 WEB';
     b.setAttribute('aria-label', 'Shoot a web (F)');
-    b.style.cssText = 'position:fixed;right:14px;top:120px;z-index:26;width:64px;height:64px;' +
+    /* JC-P4-02: left edge, clear of the right-side phone panel (z-60),
+       which covered this button whenever a dialog was open (play-test
+       #6: in the DOM, not visible, click "covered"). Stays at z-26 so
+       the z-40 cutscene overlay still covers it during cinematics. */
+    b.style.cssText = 'position:fixed;left:14px;top:190px;z-index:26;width:64px;height:64px;' +
       'border-radius:50%;border:2px solid rgba(160,220,255,.9);background:rgba(20,60,120,.72);' +
       'color:#dff3ff;font:800 12px/1.1 system-ui,sans-serif;cursor:pointer;' +
       'touch-action:none;user-select:none;-webkit-user-select:none;';
