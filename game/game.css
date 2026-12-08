@@ -88,6 +88,28 @@ body.hud-clean #dadFireBtn,
 body.hud-clean #jerica-shopbtn, body.hud-clean #jerica-coins,
 body.hud-clean #jerica-customizebtn { display: none !important; }
 
+/* ---- JC-OVERHAUL T3: paintball weapons chip + ADS overlays ----
+   #wxChip lives inside #hud (hidden in clean view by the
+   body.hud-clean #app > :not(.panel) rule above, since #hud itself is
+   a direct #app child); the explicit rules below also cover Hidden
+   mode (.hud--hidden sits on #hud) and name the overlays directly.
+   #wxReticle / #wxScope are direct #app children, so the clean rule
+   covers them too — these rules are belt-and-braces, and weapons.js
+   additionally gates their visibility in JS on hudMode !== 'clean'. */
+#wxChip { position: absolute; left: .75rem; bottom: .75rem; z-index: 20; background: rgba(8, 11, 22, .78); border: 2px solid #2d9bff; color: #eaf6ff; border-radius: 12px; padding: .4rem .7rem; font: 800 .9rem system-ui, sans-serif; pointer-events: none; backdrop-filter: blur(3px); }
+#wxChip .wxChip__hint { font-size: .72rem; font-weight: 700; color: #b9c4e8; margin-top: .15rem; }
+.hud--hidden #wxChip { display: none; }
+body.hud-clean #wxChip, body.hud-clean #wxReticle, body.hud-clean #wxScope { display: none !important; }
+#wxReticle { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; transform: translate(-50%, -50%); z-index: 18; pointer-events: none; }
+#wxReticle::before, #wxReticle::after { content: ''; position: absolute; background: rgba(255, 255, 255, .92); box-shadow: 0 0 3px rgba(0, 0, 0, .8); }
+#wxReticle::before { left: 50%; top: 0; width: 2px; height: 100%; transform: translateX(-50%); }
+#wxReticle::after { top: 50%; left: 0; height: 2px; width: 100%; transform: translateY(-50%); }
+#wxReticle .wxReticle__dot { position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; border-radius: 50%; background: #ff2d78; transform: translate(-50%, -50%); box-shadow: 0 0 4px rgba(0, 0, 0, .8); }
+#wxScope { position: absolute; inset: 0; z-index: 18; pointer-events: none; background: radial-gradient(circle at center, transparent 0, transparent 26vmin, rgba(0, 0, 0, .97) 27vmin); }
+#wxScope::before, #wxScope::after { content: ''; position: absolute; background: rgba(10, 10, 14, .85); }
+#wxScope::before { left: 50%; top: 0; width: 2px; height: 100%; transform: translateX(-50%); }
+#wxScope::after { top: 50%; left: 0; height: 2px; width: 100%; transform: translateY(-50%); }
+
 /* ---- JC-P4-02 Job 1a (dialog fix): dialog styles live HERE ---- */
 /* ROOT CAUSE: the Shop / Dress Up / Phone dialogs used to get ALL of
    their positioning from <style> elements injected by phone.js /
