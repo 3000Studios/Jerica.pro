@@ -80,7 +80,7 @@ import * as AudioMod from '/game/audio.js?v=1';
 import * as ApartmentMod from '/game/apartment.js?v=1';
 import * as ShopMod from '/game/shop.js?v=2'; /* JC-P4-02: dialog styles moved to game.css */
 import * as CustomizeMod from '/game/customize.js?v=2'; /* JC-P4-02: dialog styles moved to game.css */
-import * as DadMod from '/game/dad.js?v=4'; /* JC-P4-01 drag-gate + JC-P4-02 timer/countdown/FIRE button (rebase merge); ?v=3 because merged content differs from live ?v=2 */
+import * as DadMod from '/game/dad.js?v=5'; /* JC-P4-01 drag-gate + JC-P4-02 timer/countdown/FIRE button; JC-OVERHAUL T3 weapons hook in fire() + T4 health segment (?v=5) */
 import * as WeaponsMod from '/game/weapons.js?v=1'; /* JC-OVERHAUL T3 (re-integrated): CoD-class paintball weapons + ADS (dad fire() consults ctx.weapons) */
 import * as GraphicsMod from '/game/graphics.js?v=1';
 import * as PhoneMod from '/game/phone.js?v=4'; /* JC-P4-02: dialog styles moved to game.css (?v=3: content differs from live ?v=2); JC-OVERHAUL T1 re-integrated: openSettings() + 🎮 Controls section */
@@ -98,7 +98,7 @@ import * as HudMode from '/game/hud-mode.js?v=1';
 /* JC-BUILD T2 (fun systems): missions, Turbo Jeep + race, crystal
    shards, skateboard, Tower Light-Up event. */
 import * as MissionsMod from '/game/missions.js?v=2';
-import * as JeepMod from '/game/jeep.js?v=1';
+import * as JeepMod from '/game/jeep.js?v=2'; /* JC-OVERHAUL T4: vehicle health/damage/repair (?v=2) */
 import * as ShardsMod from '/game/shards.js?v=1';
 import * as SkateboardMod from '/game/skateboard.js?v=2';
 import * as LightupMod from '/game/lightup.js?v=1';
@@ -122,7 +122,7 @@ import * as StoryMod from '/game/story.js?v=1';
 import * as DistrictsMod from '/game/districts.js?v=1';
 import * as PedsMod from '/game/peds.js?v=1';
 import * as TrafficMod from '/game/traffic.js?v=1';
-import * as CarsMod from '/game/cars.js?v=2'; /* JC-P4-02 rebase: Jeep display label renamed (content differs from live ?v=1) */
+import * as CarsMod from '/game/cars.js?v=3'; /* JC-P4-02 rebase: Jeep display label renamed (content differs from live ?v=1) */
 /* JC-P4-02 Phase C (2-player friend-code multiplayer, PeerJS P2P). */
 import * as MultiplayerMod from '/game/multiplayer.js?v=2';
 
@@ -137,7 +137,7 @@ export var JERICA_SPEC = {
 };
 
 export var SAVE_KEY = 'jericas-city-save-v1';
-export var VERSION = 15; /* JC-OVERHAUL T3 re-integrated (weapons + ADS) on T2 + JC-P4-03: play-test #7 fixes — HUD buttons visible/clickable, phone X, camera no-clip, café E arbitration, webs ground splat, pets findable, tower enterable, multiplayer join fix, plaza video resume, DAD talk-gated mission, U show/hide; bump with every ?v= change on the game files */
+export var VERSION = 16; /* JC-OVERHAUL T4 re-integrated (vehicle damage + fall damage) on T1-T3 + JC-P4-03; bump with every ?v= change on the game files */
 /* ---------------- media slots (JC-P3-04) ----------------
    ONE config the media agent fills in. Empty string = procedural
    canvas texture (the fallback). A filled URL loads as a THREE.Texture
@@ -2694,8 +2694,29 @@ function step() {
   p.vy -= 24 * dt;
   var fixed = movePlayer(p.x, p.z, p.vx, p.vz, dt, 0.35, G.colliders);
   p.x = fixed.x; p.z = fixed.z;
+  var wasGrounded = p.grounded;
   p.y += p.vy * dt;
-  if (p.y <= 0) { p.y = 0; p.vy = 0; p.grounded = true; }
+  if (!p.grounded && p.y > (p.peakY || 0)) p.peakY = p.y; /* T4: fall tracking */
+  if (p.y <= 0) {
+    p.y = 0; p.vy = 0; p.grounded = true;
+    /* JC-OVERHAUL T4: fall damage — the Boss's "only a little" rule.
+       fallDamage() is 0 under ~6.5 m and caps at 10 HP; the result
+       floors at 1 HP so a fall alone never knocks Jerica out (DAD's
+       visits heal her back to full). */
+    if (!wasGrounded && AbilitiesMod) {
+      var fallDist = p.peakY || 0;
+      p.peakY = 0;
+      try {
+        var fd = AbilitiesMod.fallDamage(fallDist);
+        if (fd > 0 && G.save) {
+          var hpNow = (typeof G.save.health === 'number') ? G.save.health : 100;
+          G.save.health = Math.max(1, hpNow - fd);
+          toast('🩹 Ouch! That fall cost ' + fd + ' health — DAD can patch you up.');
+          saveGame();
+        }
+      } catch (e) { /* fall damage must never break the step */ }
+    }
+  }
 
   /* character: face movement, pose */
   var moving = Math.sqrt(p.vx * p.vx + p.vz * p.vz);
