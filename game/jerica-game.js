@@ -76,55 +76,55 @@ import { createInput } from '/lib/jadon/jadon-input.js';
 import { buildPerson } from '/lib/jadon/jadon-characters.js';
 /* JC-P3-06 feature modules (absolute versioned paths — no import maps,
    no bare 'three'; CSP-safe like the three import above). */
-import * as AudioMod from '/game/audio.js?v=1';
-import * as ApartmentMod from '/game/apartment.js?v=1';
-import * as ShopMod from '/game/shop.js?v=2'; /* JC-P4-02: dialog styles moved to game.css */
-import * as CustomizeMod from '/game/customize.js?v=2'; /* JC-P4-02: dialog styles moved to game.css */
-import * as DadMod from '/game/dad.js?v=5'; /* JC-P4-01 drag-gate + JC-P4-02 timer/countdown/FIRE button; JC-OVERHAUL T3 weapons hook in fire() + T4 health segment (?v=5) */
-import * as WeaponsMod from '/game/weapons.js?v=1'; /* JC-OVERHAUL T3 (re-integrated): CoD-class paintball weapons + ADS (dad fire() consults ctx.weapons) */
-import * as GraphicsMod from '/game/graphics.js?v=1';
-import * as PhoneMod from '/game/phone.js?v=4'; /* JC-P4-02: dialog styles moved to game.css (?v=3: content differs from live ?v=2); JC-OVERHAUL T1 re-integrated: openSettings() + 🎮 Controls section */
-import * as ControlsMod from '/game/controls.js?v=1'; /* JC-OVERHAUL T1 (re-integrated): touch-controls polish + settings (ctx.controls) */
-import * as AbilitiesMod from '/game/abilities.js?v=1'; /* JC-OVERHAUL T2 (re-integrated): CoD abilities math (crouch/slide) */
-import * as WebsMod from '/game/webs.js?v=4'; /* JC-P4-02 rebase: EDIT 4 pet check + WEB button moved (?v=3: content differs from live ?v=2) */
-import * as ClimbMod from '/game/climb.js?v=1';
-import * as PuppyMod from '/game/puppy.js?v=1';
+import * as AudioMod from '/game/audio.js?v=17';
+import * as ApartmentMod from '/game/apartment.js?v=17';
+import * as ShopMod from '/game/shop.js?v=17'; /* JC-P4-02: dialog styles moved to game.css */
+import * as CustomizeMod from '/game/customize.js?v=17'; /* JC-P4-02: dialog styles moved to game.css */
+import * as DadMod from '/game/dad.js?v=17'; /* JC-P4-01 drag-gate + JC-P4-02 timer/countdown/FIRE button; JC-OVERHAUL T3 weapons hook in fire() + T4 health segment (?v=5) */
+import * as WeaponsMod from '/game/weapons.js?v=17'; /* JC-OVERHAUL T3 (re-integrated): CoD-class paintball weapons + ADS (dad fire() consults ctx.weapons) */
+import * as GraphicsMod from '/game/graphics.js?v=17';
+import * as PhoneMod from '/game/phone.js?v=17'; /* JC-P4-02: dialog styles moved to game.css (?v=3: content differs from live ?v=2); JC-OVERHAUL T1 re-integrated: openSettings() + 🎮 Controls section */
+import * as ControlsMod from '/game/controls.js?v=17'; /* JC-OVERHAUL T1 (re-integrated): touch-controls polish + settings (ctx.controls) */
+import * as AbilitiesMod from '/game/abilities.js?v=17'; /* JC-OVERHAUL T2 (re-integrated): CoD abilities math (crouch/slide) */
+import * as WebsMod from '/game/webs.js?v=17'; /* JC-P4-02 rebase: EDIT 4 pet check + WEB button moved (?v=3: content differs from live ?v=2) */
+import * as ClimbMod from '/game/climb.js?v=17';
+import * as PuppyMod from '/game/puppy.js?v=17';
 /* JC-P4-02 Phase B (LIFE): shops, life missions, more pets, tower interior. */
-import * as ShopsMod from '/game/shops.js?v=2';
-import * as MissionsLifeMod from '/game/missions-life.js?v=2';
-import * as PetsMod from '/game/pets.js?v=2';
-import * as TowerMod from '/game/tower.js?v=2';
-import * as HudMode from '/game/hud-mode.js?v=1';
+import * as ShopsMod from '/game/shops.js?v=17';
+import * as MissionsLifeMod from '/game/missions-life.js?v=17';
+import * as PetsMod from '/game/pets.js?v=17';
+import * as TowerMod from '/game/tower.js?v=17';
+import * as HudMode from '/game/hud-mode.js?v=17';
 /* JC-BUILD T2 (fun systems): missions, Turbo Jeep + race, crystal
    shards, skateboard, Tower Light-Up event. */
-import * as MissionsMod from '/game/missions.js?v=2';
-import * as JeepMod from '/game/jeep.js?v=2'; /* JC-OVERHAUL T4: vehicle health/damage/repair (?v=2) */
-import * as ShardsMod from '/game/shards.js?v=1';
-import * as SkateboardMod from '/game/skateboard.js?v=2';
-import * as LightupMod from '/game/lightup.js?v=1';
+import * as MissionsMod from '/game/missions.js?v=17';
+import * as JeepMod from '/game/jeep.js?v=17'; /* JC-OVERHAUL T4: vehicle health/damage/repair (?v=2) */
+import * as ShardsMod from '/game/shards.js?v=17';
+import * as SkateboardMod from '/game/skateboard.js?v=17';
+import * as LightupMod from '/game/lightup.js?v=17';
 /* JC-BUILD T3 (world expansion wave 1): District 2 — Crystal
    Shopping District, District 3 — Starlight Beach. Geometry is built
    in boot() alongside buildDistrict(); init(ctx) hooks run with the
    other feature modules. */
-import * as District2Mod from '/game/district2.js?v=1';
-import * as District3Mod from '/game/district3.js?v=1';
+import * as District2Mod from '/game/district2.js?v=17';
+import * as District3Mod from '/game/district3.js?v=17';
 /* JC-BUILD T5 (world expansion wave 2): District 4 — Dreamland
    Amusement Park, District 5 — Rainbow Residential Estates. Same
    wiring as T3: geometry in boot(), init(ctx) hooks with the rest. */
-import * as District4Mod from '/game/district4.js?v=1';
-import * as District5Mod from '/game/district5.js?v=1';
+import * as District4Mod from '/game/district4.js?v=17';
+import * as District5Mod from '/game/district5.js?v=17';
 /* JC-BUILD T4 (story campaign): the cutscene player + "The Night the
    Lights Went Out" — story defs register into missions.js below. */
-import * as CutsceneMod from '/game/cutscene.js?v=1';
-import * as StoryMod from '/game/story.js?v=1';
+import * as CutsceneMod from '/game/cutscene.js?v=17';
+import * as StoryMod from '/game/story.js?v=17';
 /* JC-P4-00 full-city modules (absolute versioned paths — no import maps,
    no bare 'three'; CSP-safe like the three import above). */
-import * as DistrictsMod from '/game/districts.js?v=1';
-import * as PedsMod from '/game/peds.js?v=1';
-import * as TrafficMod from '/game/traffic.js?v=1';
-import * as CarsMod from '/game/cars.js?v=3'; /* JC-P4-02 rebase: Jeep display label renamed (content differs from live ?v=1) */
+import * as DistrictsMod from '/game/districts.js?v=17';
+import * as PedsMod from '/game/peds.js?v=17';
+import * as TrafficMod from '/game/traffic.js?v=17';
+import * as CarsMod from '/game/cars.js?v=17'; /* JC-P4-02 rebase: Jeep display label renamed (content differs from live ?v=1) */
 /* JC-P4-02 Phase C (2-player friend-code multiplayer, PeerJS P2P). */
-import * as MultiplayerMod from '/game/multiplayer.js?v=2';
+import * as MultiplayerMod from '/game/multiplayer.js?v=17';
 
 /* ---------------- Jerica (rebranded protagonist spec) ---------------- */
 export var JERICA_SPEC = {
@@ -137,7 +137,7 @@ export var JERICA_SPEC = {
 };
 
 export var SAVE_KEY = 'jericas-city-save-v1';
-export var VERSION = 16; /* JC-OVERHAUL T4 re-integrated (vehicle damage + fall damage) on T1-T3 + JC-P4-03; bump with every ?v= change on the game files */
+export var VERSION = 17; /* JC-OVERHAUL RE-INTEGRATION: T1 controls/options + T2 crouch/slide + T3 weapons/ADS + T4 vehicle damage + fall damage merged onto JC-P4-03 (V13 line); whole asset graph bumped to ?v=17 to clear both lines' 13-16 cache pollution; bump with every ?v= change on the game files */
 /* ---------------- media slots (JC-P3-04) ----------------
    ONE config the media agent fills in. Empty string = procedural
    canvas texture (the fallback). A filled URL loads as a THREE.Texture

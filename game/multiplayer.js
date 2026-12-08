@@ -822,7 +822,7 @@ function ensureBuilders() {
     }).catch(function () { /* remote avatar falls back to a simple marker */ }));
   }
   if (!_catalogs) {
-    jobs.push(import('./customize.js?v=1').then(function (m) { _catalogs = m; }).catch(function () {}));
+    jobs.push(import('./customize.js?v=17').then(function (m) { _catalogs = m; }).catch(function () {}));
   }
   return Promise.all(jobs);
 }

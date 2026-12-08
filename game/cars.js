@@ -13,7 +13,7 @@
    throws; in Node the logic runs with no meshes (scene optional). */
 import * as THREE from '/lib/three.module.min.js';
 import { carGeometries, carMaterials, makeCar, stepCar } from '/lib/city/city-car.js';
-import { impactDamage, vehicleHealthState, vehicleCapSpeed, vehicleRepairStep, applyVehicleDamage } from '/game/jeep.js?v=2'; /* T4: shared vehicle-health math (hosted in jeep.js) */
+import { impactDamage, vehicleHealthState, vehicleCapSpeed, vehicleRepairStep, applyVehicleDamage } from '/game/jeep.js?v=17'; /* T4: shared vehicle-health math (hosted in jeep.js) */
 
 var TAU = Math.PI * 2;
 var CAR_RADIUS = 1.4;          /* collision circle radius (m) */
