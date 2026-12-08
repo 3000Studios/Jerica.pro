@@ -303,7 +303,8 @@ export function init(ctx) {
       splats: [],              /* { mesh, born } */
       splatSweepT: 0,
       splatCount: 0,
-      lastHud: ''
+      lastHud: '',
+      fireHold: null           /* JC-P4-01: click-vs-drag classifier for the fire hold (below) */
     };
 
     function play(name) {
@@ -577,9 +578,38 @@ export function init(ctx) {
       }
 
       /* shooting: hold FIRE (mouse click / touch FIRE / pad RT) with cooldown.
-         The input edge is NOT needed here — fireHeld is level state — so a
-         second consumer of the same frame cannot double-spend ammo. */
-      if (st && st.fireHeld) fire();
+         JC-P4-01: an unlocked mouse press-and-drag (orbiting) sets
+         mouseHeld.fire for the whole drag, so level fireHeld fired a
+         paintball every 0.18 s while the player was only orbiting — the
+         play-test #5 paint drain (9 -> 2 while plain walking). Classify
+         each hold: touch FIRE / pad RT have no mouse drag, and a locked
+         pointer means aim-while-shooting is intended, so both keep the
+         old level behaviour. An unlocked mouse hold fires only if it
+         stays effectively still for 0.15 s (click-and-hold), and a quick
+         still click fires once on release. Any hold that moves more than
+         0.20 rad of look before firing is a drag and is suppressed until
+         the button is released. */
+      if (st) {
+        if (st.fireHeld) {
+          if (!S.fireHold) S.fireHold = { t: 0, moved: 0, dragged: false, confirmed: false };
+          var fh = S.fireHold;
+          fh.t += dt;
+          fh.moved += Math.abs(st.lookX || 0) + Math.abs(st.lookY || 0);
+          var isTouchOrPad = !!(st.device && st.device !== 'kbm');
+          var isLocked = false;
+          try { isLocked = !!(G && G.input && G.input.locked); } catch (e) { /* ignore */ }
+          if (isTouchOrPad || isLocked) {
+            fire();
+          } else if (!fh.dragged) {
+            if (fh.moved > 0.20) fh.dragged = true;
+            else if (!fh.confirmed && fh.t >= 0.15) { fh.confirmed = true; fire(); }
+            else if (fh.confirmed) fire();
+          }
+        } else if (S.fireHold) {
+          var fh2 = S.fireHold; S.fireHold = null;
+          if (!fh2.dragged && !fh2.confirmed && fh2.t < 0.5 && fh2.moved <= 0.20) fire();
+        }
+      }
 
       stepProjectiles(dt);
       sweepSplats(dt);

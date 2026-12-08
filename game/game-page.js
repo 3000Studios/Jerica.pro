@@ -53,8 +53,11 @@ function start() {
      Dreamland Amusement Park (ferris wheel, carousel, Arcade with
      the Balloon Pop mini-game) + District 5 Rainbow Residential
      Estates (8 rainbow houses, Nova's enterable house, Rainbow
-     Park), 2 expansion missions, crystal shards 25 → 35. */
-  import('/game/jerica-game.js?v=10').catch(showImportError);
+     Park), 2 expansion missions, crystal shards 25 → 35.
+     ?v=11 (JC-P4-01): cafe spawn cues + quest trigger + plaza screen +
+     camera guards, paint drag-gate (dad ?v=2), CSP R2/jadon origins,
+     Phase A 12 districts + peds + traffic + 4 drivable cars. */
+  import('/game/jerica-game.js?v=11').catch(showImportError);
 }
 
 function exitGame() {

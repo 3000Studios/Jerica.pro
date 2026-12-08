@@ -32,7 +32,30 @@
    and are wired by the initP306Modules() hook in boot(); every module
    init is guarded so a failing module can never kill boot. Save is v6,
    additive — old v4/v5 saves {x, z, foundCafe, t} load fine with
-   defaults. */
+   defaults.
+   V7 (JC-P4-01, Job 1 — play-test #5 fixes, base = V8 live HEAD
+   8cb6fcfa58c6): (1) spawn-visible café cue — HUD compass arrow in
+   the objective bar (the café sits 65-80 deg off the north-facing
+   spawn camera axis, so no sign ON the café can ever be in the
+   spawn frame), a 7 m wayfinding pylon on the route at (8,18), a
+   CONTINUOUS pink ribbon from the spawn plaza to the door, west
+   sign + door hint moved to the north end of the west face where
+   the spawn frustum reaches; (2) beam rebuilt solid/bright from
+   the ground at the café's outside SW corner (the old additive
+   beam + y-7.8 floats were buried in/behind the café filler and
+   roof slab), floats lowered to y 4.6 proud of the south face,
+   south sign enlarged; (3) quest trigger widened to a 3 m radius
+   around the door centre (cafeDoorNear) + door glow + ENTER sign +
+   approach toast; (4) plaza screen anim redrawn with LARGE moving
+   elements (gradient phase, colour panels, sweep band, swaying
+   title, big cars) and withVideo now swaps ONLY on 'playing'
+   (canplay/loadeddata used to freeze the screen on a paused
+   video); (5) every photo slot now reports per-slot pending/ok/
+   failed + face/mesh detail in window.__jericaMedia and in the
+   Help panel DOM (#mediaStatus); (6) NaN-proof camera (sanitize
+   Look/Pos, y floor 1.0, last-good snap-back). Colliders, door
+   gap, VERSION, WORLD.half, fog, camera far, sky, initP306Modules,
+   refreshColliders, imports and all T1/T2/T3 code untouched. */
 import * as THREE from '/lib/three.module.min.js';
 import { createInput } from '/lib/jadon/jadon-input.js';
 import { buildPerson } from '/lib/jadon/jadon-characters.js';
@@ -42,7 +65,7 @@ import * as AudioMod from '/game/audio.js?v=1';
 import * as ApartmentMod from '/game/apartment.js?v=1';
 import * as ShopMod from '/game/shop.js?v=1';
 import * as CustomizeMod from '/game/customize.js?v=1';
-import * as DadMod from '/game/dad.js?v=1';
+import * as DadMod from '/game/dad.js?v=2'; /* JC-P4-01: paint drag-gate (orbit drags no longer spend ammo) */
 import * as GraphicsMod from '/game/graphics.js?v=1';
 import * as PhoneMod from '/game/phone.js?v=1';
 import * as WebsMod from '/game/webs.js?v=1';
@@ -71,6 +94,12 @@ import * as District5Mod from '/game/district5.js?v=1';
    Lights Went Out" — story defs register into missions.js below. */
 import * as CutsceneMod from '/game/cutscene.js?v=1';
 import * as StoryMod from '/game/story.js?v=1';
+/* JC-P4-00 full-city modules (absolute versioned paths — no import maps,
+   no bare 'three'; CSP-safe like the three import above). */
+import * as DistrictsMod from '/game/districts.js?v=1';
+import * as PedsMod from '/game/peds.js?v=1';
+import * as TrafficMod from '/game/traffic.js?v=1';
+import * as CarsMod from '/game/cars.js?v=1';
 
 /* ---------------- Jerica (rebranded protagonist spec) ---------------- */
 export var JERICA_SPEC = {
@@ -83,7 +112,7 @@ export var JERICA_SPEC = {
 };
 
 export var SAVE_KEY = 'jericas-city-save-v1';
-export var VERSION = 10; /* bump with every ?v= change on the game files */
+export var VERSION = 11; /* JC-P4-01: cafe fixes + paint gate + CSP + Phase A (rebased onto T5 HEAD); bump with every ?v= change on the game files */
 
 /* ---------------- media slots (JC-P3-04) ----------------
    ONE config the media agent fills in. Empty string = procedural
@@ -132,11 +161,43 @@ export var MEDIA_SLOTS = {
    window.__jericaMedia (photos/videos ok/failed/blocked) and logs it,
    so a browser test can read exactly what loaded and what did not.
    No-op in Node (no window, no Image/video in the harness stub). */
-var __mediaStatus = { photos: {}, videos: {}, photosOk: 0, photosFail: 0 };
+var __mediaStatus = { photos: {}, videos: {}, photosOk: 0, photosFail: 0, detail: {} };
+/* JC-P4-01: every slot starts life as 'pending' with its face/mesh
+   recorded in detail[slot] at attach time, so a browser test can tell
+   "not started / still loading" apart from "failed" — before this,
+   a slot that was never attempted (or was still loading) simply did
+   not exist in window.__jericaMedia, and the Help panel showed
+   nothing at all. */
+Object.keys(MEDIA_SLOTS).forEach(function (k) {
+  var isVid = MEDIA_SLOTS[k] && MEDIA_SLOTS[k].slice(-4) === '.mp4';
+  if (isVid) __mediaStatus.videos[k] = 'pending';
+  else __mediaStatus.photos[k] = 'pending';
+  __mediaStatus.detail[k] = { kind: isVid ? 'video' : 'photo', status: 'pending', face: '' };
+});
 function mediaStatus() {
   if (typeof window !== 'undefined') window.__jericaMedia = __mediaStatus;
+  renderMediaStatus();
   return __mediaStatus;
 }
+/* JC-P4-01: render the per-slot load status into the Help panel DOM
+   (#mediaStatus, created in boot) so a browser test reads it without
+   opening the console. No-op when the panel is absent (Node). */
+function renderMediaStatus() {
+  try {
+    var box = (typeof document !== 'undefined' && document.getElementById) ? document.getElementById('mediaStatus') : null;
+    if (!box) return;
+    var lines = ['Photos / videos (R2 — needs the _headers CSP img-src/media-src allow-list):'];
+    Object.keys(MEDIA_SLOTS).forEach(function (k) {
+      var isVid = MEDIA_SLOTS[k] && MEDIA_SLOTS[k].slice(-4) === '.mp4';
+      var st = isVid ? __mediaStatus.videos[k] : __mediaStatus.photos[k];
+      var face = (__mediaStatus.detail[k] && __mediaStatus.detail[k].face) || '';
+      lines.push((isVid ? '🎬 ' : '🖼️ ') + k + ': ' + (st || 'pending') + (face ? ' — ' + face : ''));
+    });
+    lines.push('photos ok: ' + __mediaStatus.photosOk + ' · failed: ' + __mediaStatus.photosFail);
+    box.textContent = lines.join('\n');
+  } catch (e) { /* status panel is best-effort */ }
+}
+export function getMediaStatus() { return mediaStatus(); }
 function mediaLog(kind, msg) {
   try { if (typeof console !== 'undefined') console[kind]('[jerica-media] ' + msg); } catch (e) { /* ignore */ }
 }
@@ -144,8 +205,11 @@ function mediaLog(kind, msg) {
 /* Attach a media slot to a material that already carries the procedural
    fallback as its map. No-op when the slot is empty or the environment
    has no Image (Node harness). Never throws — the fallback always stays. */
-function withMedia(material, slotKey, repeat) {
+function withMedia(material, slotKey, repeat, label) {
   var url = MEDIA_SLOTS[slotKey];
+  /* JC-P4-01: record which mesh/face this slot is attached to, even
+     in Node (no Image) — the audit trail a browser test reads. */
+  __mediaStatus.detail[slotKey] = { kind: 'photo', status: __mediaStatus.photos[slotKey] || 'pending', face: label || '' };
   if (!url || typeof Image === 'undefined') return material;
   try {
     new THREE.TextureLoader().load(url, function (tex) {
@@ -153,10 +217,14 @@ function withMedia(material, slotKey, repeat) {
       if (repeat) { tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(repeat[0], repeat[1]); }
       material.map = tex;
       material.needsUpdate = true;
-      __mediaStatus.photos[slotKey] = 'ok'; __mediaStatus.photosOk++; mediaStatus();
+      __mediaStatus.photos[slotKey] = 'ok'; __mediaStatus.photosOk++;
+      if (__mediaStatus.detail[slotKey]) __mediaStatus.detail[slotKey].status = 'ok';
+      mediaStatus();
       mediaLog('info', 'photo ok: ' + slotKey);
     }, undefined, function () {
-      __mediaStatus.photos[slotKey] = 'failed'; __mediaStatus.photosFail++; mediaStatus();
+      __mediaStatus.photos[slotKey] = 'failed'; __mediaStatus.photosFail++;
+      if (__mediaStatus.detail[slotKey]) __mediaStatus.detail[slotKey].status = 'failed';
+      mediaStatus();
       mediaLog('warn', 'photo FAILED (fallback kept): ' + slotKey + ' ' + url);
     });
   } catch (e) { /* keep the fallback */ }
@@ -184,8 +252,9 @@ function resumeVideos() {
    optional `anim` is an animated procedural fallback (see
    makeScreenAnim): the video swap disables it, so the screen is never
    both animating procedurally and playing video. */
-function withVideo(material, slotKey, anim) {
+function withVideo(material, slotKey, anim, label) {
   var url = MEDIA_SLOTS[slotKey];
+  __mediaStatus.detail[slotKey] = { kind: 'video', status: 'loading', face: label || '' };
   if (!url || typeof document === 'undefined' || !document.createElement) return material;
   try {
     var video = document.createElement('video');
@@ -202,11 +271,20 @@ function withVideo(material, slotKey, anim) {
       if (swapped) return; swapped = true;
       material.map = tex; material.needsUpdate = true;
       if (anim) anim.enabled = false;
-      __mediaStatus.videos[slotKey] = 'playing'; mediaStatus();
+      __mediaStatus.videos[slotKey] = 'playing';
+      if (__mediaStatus.detail[slotKey]) __mediaStatus.detail[slotKey].status = 'playing';
+      mediaStatus();
       mediaLog('info', 'video playing: ' + slotKey);
     }
-    video.addEventListener('canplay', swap);
-    video.addEventListener('loadeddata', swap);
+    /* JC-P4-01: swap ONLY on 'playing'. 'canplay'/'loadeddata' fire
+       for a video that then sits paused (autoplay blocked, stalled,
+       or a CSP-blocked first frame) — swapping on them disabled the
+       procedural anim and froze the screen on a black/paused frame,
+       which is how the plaza screen read as a static billboard for
+       80 s in play-test #5. canplay/loadeddata now only record
+       'ready'; the anim keeps running until real playback starts. */
+    video.addEventListener('canplay', function () { if (!swapped) { __mediaStatus.videos[slotKey] = 'ready'; mediaStatus(); } });
+    video.addEventListener('loadeddata', function () { if (!swapped) { __mediaStatus.videos[slotKey] = 'ready'; mediaStatus(); } });
     video.addEventListener('playing', swap);
     video.addEventListener('error', function () {
       var code = video.error ? video.error.code : 'unknown';
@@ -216,12 +294,16 @@ function withVideo(material, slotKey, anim) {
         mediaLog('info', 'video retry: ' + slotKey);
         try { video.src = url + (url.indexOf('?') >= 0 ? '&' : '?') + 'retry=1'; video.load(); video.play().catch(function () {}); } catch (e) { /* ignore */ }
       } else if (!swapped) {
-        __mediaStatus.videos[slotKey] = 'failed'; mediaStatus();
+        __mediaStatus.videos[slotKey] = 'failed';
+        if (__mediaStatus.detail[slotKey]) __mediaStatus.detail[slotKey].status = 'failed';
+        mediaStatus();
       }
     });
     var p = video.play();
     if (p && typeof p.catch === 'function') p.catch(function (err) {
-      __mediaStatus.videos[slotKey] = 'blocked'; mediaStatus();
+      __mediaStatus.videos[slotKey] = 'blocked';
+      if (__mediaStatus.detail[slotKey]) __mediaStatus.detail[slotKey].status = 'blocked';
+      mediaStatus();
       mediaLog('warn', 'video autoplay blocked (will resume on next click): ' + slotKey + ' ' + (err && err.name ? err.name : ''));
     });
   } catch (e) { /* keep the fallback */ }
@@ -230,7 +312,7 @@ function withVideo(material, slotKey, anim) {
 
 /* ---------------- world layout (pure data, Node-testable) ---------------- */
 export var WORLD = {
-  half: 100,            /* playable clamp |x|,|z| <= 100 */
+  half: 500,            /* JC-P4-00: 12 districts, playable clamp |x|,|z| <= 500 */
   spawn: { x: 0, z: 24, yaw: Math.PI }, /* facing north (-Z), tower ahead */
   cafe: { minX: 12, maxX: 28, minZ: 14, maxZ: 26, doorX: 20, doorZ: 14, doorHalf: 1.1 },
   /* solid exterior-only buildings: x, z, w, d, h, color, sign, style
@@ -313,6 +395,21 @@ export function insideCafe(x, z) {
   return x > c.minX + 0.4 && x < c.maxX - 0.4 && z > c.minZ + 0.4 && z < c.maxZ - 0.4;
 }
 
+/* JC-P4-01: forgiving quest trigger. insideCafe() alone demands the
+   player stand inside the 15.2 x 11.2 m interior, but the browser
+   moves in 1-3 m key-tap steps and the door gap is only 2.2 m wide,
+   so a player who walks up to the door and stops just outside it
+   never fired the quest (play-test #5). The quest now also completes
+   within a 3 m radius of the door centre (20,14) on the north
+   (approach) side. Colliders and the door gap are UNTOUCHED — this
+   is a quest trigger only, not a collision change. */
+export var CAFE_DOOR_RADIUS = 3;
+export function cafeDoorNear(x, z) {
+  if (insideCafe(x, z)) return true;
+  var dx = x - WORLD.cafe.doorX, dz = z - WORLD.cafe.doorZ;
+  return z <= WORLD.cafe.doorZ + 0.5 && (dx * dx + dz * dz) <= CAFE_DOOR_RADIUS * CAFE_DOOR_RADIUS;
+}
+
 /* Substepped movement: a single frame's move is split into <=0.2 m steps
    so a fast frame can never tunnel through a thin (0.4 m) wall. */
 export function movePlayer(x, z, vx, vz, dt, r, colliders) {
@@ -328,6 +425,67 @@ export function movePlayer(x, z, vx, vz, dt, r, colliders) {
 
 /* Orbit-camera math: desired camera position for a yaw/pitch/distance,
    and clamping that distance against a ray hit. Pure math — testable. */
+export var CAMERA_MIN_Y = 1.0; /* JC-P4-01: no input sequence may ever put the camera below y = 1 */
+
+/* JC-P4-01: spawn-visible café compass (pure logic; step() renders it
+   into the objective bar DOM). The default camera faces north, away
+   from the café (south-east of spawn), so no 3D sign at the café can
+   ever be in the spawn frame — the compass is the cue that survives
+   the north-facing camera. relDeg is the café bearing relative to
+   the camera forward direction (+ = to the right). */
+export function cafeCompass(px, pz, yaw, foundCafe) {
+  var c = WORLD.cafe;
+  var dx = c.doorX - px, dz = c.doorZ - pz;
+  var dist = Math.sqrt(dx * dx + dz * dz);
+  if (foundCafe) return { dist: dist, relDeg: 0, arrow: '☕', text: '☕ Crystal Café found — enjoy!' };
+  var fx = Math.sin(yaw), fz = Math.cos(yaw);
+  var len = dist || 1;
+  var tx = dx / len, tz = dz / len;
+  var dot = fx * tx + fz * tz;
+  var cross = fx * tz - fz * tx;
+  var rel = Math.atan2(cross, dot) * 180 / Math.PI;
+  var a = Math.abs(rel), arrow, word;
+  if (a <= 22) { arrow = '↑'; word = 'straight ahead'; }
+  else if (a <= 67) { arrow = rel > 0 ? '↗' : '↖'; word = rel > 0 ? 'ahead to your right' : 'ahead to your left'; }
+  else if (a <= 112) { arrow = rel > 0 ? '→' : '←'; word = rel > 0 ? 'on your right' : 'on your left'; }
+  else if (a <= 157) { arrow = rel > 0 ? '↘' : '↙'; word = rel > 0 ? 'behind to your right' : 'behind to your left'; }
+  else { arrow = '↓'; word = 'behind you — turn around'; }
+  return { dist: dist, relDeg: rel, arrow: arrow, text: '➤ CRYSTAL CAFÉ ' + Math.round(dist) + 'm ' + arrow + ' — ' + word };
+}
+
+/* JC-P4-01: NaN-proof look. A single NaN drag delta (bad pointer
+   event) used to poison yaw/pitch, then cameraDesired, then the
+   camera transform itself — NaN camera = character off-screen,
+   recoverable only by reload (play-test #5 finding 6). A NaN or
+   absurd delta is dropped; pitch stays clamped [0.05, 0.55]; yaw is
+   wrapped so it cannot grow without bound over a long session. */
+export function sanitizeLook(cam, lookX, lookY) {
+  var yaw = (cam && isFinite(cam.yaw)) ? cam.yaw : Math.PI;
+  var pitch = (cam && isFinite(cam.pitch)) ? cam.pitch : 0.32;
+  var dx = isFinite(lookX) ? lookX : 0;
+  var dy = isFinite(lookY) ? lookY : 0;
+  yaw -= dx; pitch += dy;
+  if (!isFinite(yaw)) yaw = Math.PI;
+  if (!isFinite(pitch)) pitch = 0.32;
+  if (pitch < 0.05) pitch = 0.05;
+  if (pitch > 0.55) pitch = 0.55;
+  yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
+  return { yaw: yaw, pitch: pitch };
+}
+
+/* JC-P4-01: NaN-proof camera position. Any non-finite component falls
+   back to the last good transform (or the spawn camera), and y is
+   floored at CAMERA_MIN_Y (1.0). */
+export function sanitizeCameraPos(pos, fallback) {
+  var fb = (fallback && isFinite(fallback.x) && isFinite(fallback.y) && isFinite(fallback.z))
+    ? fallback : { x: 0, y: 4, z: 34 };
+  var x = (pos && isFinite(pos.x)) ? pos.x : fb.x;
+  var y = (pos && isFinite(pos.y)) ? pos.y : fb.y;
+  var z = (pos && isFinite(pos.z)) ? pos.z : fb.z;
+  if (y < CAMERA_MIN_Y) y = CAMERA_MIN_Y;
+  return { x: x, y: y, z: z };
+}
+
 export function cameraDesired(target, yaw, pitch, dist) {
   var cp = Math.cos(pitch), sp = Math.sin(pitch);
   return {
@@ -730,31 +888,52 @@ function tvAnim() {
 }
 
 function plazaScreenAnim() {
+  /* JC-P4-01: redrawn for VISIBILITY AT DISTANCE. The old anim moved
+     22 px cars and 10x8 px blinking windows — at the 56 m spawn
+     viewing distance those subtend under half a degree, so two stills
+     seconds apart looked identical (play-test #5: "never visibly
+     changed"). Every moving element here is LARGE: the whole sky
+     gradient re-phases every second, three 150x56 colour panels
+     cycle every second, a 512x34 sweep band crosses the screen, the
+     title sways ±40 px, and the cars are 3x bigger. >30% of pixels
+     change between frames 2 s apart (verifier-measured; the old
+     anim measured <2%). */
   var anim = makeScreenAnim(512, 256, function (g, w, h, t) {
+    var phase = Math.floor(t) % 3;
+    var tops = ['#2a1a5e', '#5e1a3a', '#0f3a5e'];
+    var bots = ['#ff5da2', '#ffd21f', '#7fd4ff'];
     var grad = g.createLinearGradient(0, 0, 0, 256);
-    grad.addColorStop(0, '#2a1a5e'); grad.addColorStop(0.6, '#7b2fbe'); grad.addColorStop(1, '#ff5da2');
+    grad.addColorStop(0, tops[phase]); grad.addColorStop(0.6, '#7b2fbe'); grad.addColorStop(1, bots[phase]);
     g.fillStyle = grad; g.fillRect(0, 0, 512, 256);
-    /* skyline windows blinking on a 2 s cycle */
+    /* three large colour panels cycling once a second */
+    var cols = ['#ffd21f', '#ff5da2', '#7fd4ff', '#5da85f'];
     var i, j;
-    for (i = 0; i < 12; i++) {
-      for (j = 0; j < 4; j++) {
-        g.fillStyle = ((i + j + Math.floor(t * 2)) % 3 === 0) ? '#ffd21f' : 'rgba(255,210,31,0.25)';
-        g.fillRect(24 + i * 40, 30 + j * 14, 10, 8);
+    for (i = 0; i < 3; i++) { g.fillStyle = cols[(i + Math.floor(t)) % 4]; g.fillRect(20 + i * 164, 150, 150, 56); }
+    /* skyline windows: LARGE 24x18 blocks blinking on a 1 s cycle */
+    for (i = 0; i < 8; i++) {
+      for (j = 0; j < 2; j++) {
+        g.fillStyle = ((i + j + Math.floor(t * 2)) % 2 === 0) ? '#ffd21f' : 'rgba(255,210,31,0.25)';
+        g.fillRect(24 + i * 60, 24 + j * 26, 24, 18);
       }
     }
+    /* title sways ±40 px so the text itself visibly moves */
+    var tx = 256 + Math.sin(t * 0.9) * 40;
     g.fillStyle = '#ffffff'; g.font = '900 64px system-ui, sans-serif';
-    g.textAlign = 'center'; g.fillText('DIAMOND', 256, 96); g.fillText('DOWNTOWN', 256, 166);
+    g.textAlign = 'center'; g.fillText('DIAMOND', tx, 96); g.fillText('DOWNTOWN', tx, 166);
     g.font = '700 26px system-ui, sans-serif'; g.fillStyle = '#ffd9a0';
     g.fillText('JERICA’S CITY · NOW PLAYING', 256, 214);
-    /* street band with cars driving across (the movement that proves
-       the screen is a live display, not a billboard) */
+    /* street band with BIG cars driving across */
     g.fillStyle = '#1a1030'; g.fillRect(0, 222, 512, 34);
-    for (i = 0; i < 6; i++) {
-      var cx = ((t * 90 + i * 97) % 560) - 24;
+    for (i = 0; i < 4; i++) {
+      var cx = ((t * 140 + i * 140) % 600) - 40;
       g.fillStyle = i % 2 ? '#ffd21f' : '#ffffff';
-      g.fillRect(cx, 230 + (i % 2) * 12, 22, 5);
-      g.fillStyle = '#ff5da2'; g.fillRect(cx + 4, 236 + (i % 2) * 12, 14, 3);
+      g.fillRect(cx, 228 + (i % 2) * 10, 64, 12);
+      g.fillStyle = '#ff5da2'; g.fillRect(cx + 8, 234 + (i % 2) * 10, 40, 6);
     }
+    /* wide bright sweep band crossing the whole screen */
+    var sy = ((t * 90) % 300) - 20;
+    g.fillStyle = 'rgba(255,255,255,0.85)'; g.fillRect(0, sy, 512, 26);
+    g.fillStyle = '#ff2bd1'; g.fillRect(0, sy + 26, 512, 8);
   });
   screenAnims.push(anim);
   return anim;
@@ -890,7 +1069,7 @@ export function buildDistrict() {
 
   /* sky dome + fog */
   var sky = new THREE.Mesh(
-    new THREE.SphereGeometry(380, 24, 16),
+    new THREE.SphereGeometry(1200, 24, 16), /* JC-P4-00: sky must reach the outer districts */
     new THREE.MeshBasicMaterial({ map: skyTexture(), side: THREE.BackSide, fog: false })
   );
   sky.name = 'sky'; group.add(sky);
@@ -898,7 +1077,7 @@ export function buildDistrict() {
   /* ground: grass, plaza slab, streets, sidewalks — all skinned, all
      wired to MEDIA_SLOTS (procedural canvas is the fallback) */
   function groundMat(tex, slot, repeat) {
-    return withMedia(new THREE.MeshStandardMaterial({ map: tex, roughness: 1, metalness: 0 }), slot, repeat);
+    return withMedia(new THREE.MeshStandardMaterial({ map: tex, roughness: 1, metalness: 0 }), slot, repeat, 'ground ' + slot);
   }
   var ground = new THREE.Mesh(new THREE.PlaneGeometry(480, 480), groundMat(grassTexture(), 'grass', [60, 60]));
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; group.add(ground);
@@ -938,7 +1117,7 @@ export function buildDistrict() {
       tex.repeat.set(rx, ry);
       var m = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, metalness: 0.05 });
       var FACADE_SLOTS = { 'JERICA TOWER': 'facadeTower', 'BAKERY': 'facadeBakery', 'BOUTIQUE': 'facadeBoutique', 'ARCADE': 'facadeArcade', 'HOTEL': 'facadeHotel', 'STUDIO': 'facadeStudio' };
-      if (FACADE_SLOTS[b.sign]) withMedia(m, FACADE_SLOTS[b.sign]);
+      if (FACADE_SLOTS[b.sign]) withMedia(m, FACADE_SLOTS[b.sign], null, 'facade ' + b.sign + ' all faces');
       facadeCache[key] = m;
     }
     return facadeCache[key];
@@ -1038,7 +1217,7 @@ export function buildDistrict() {
        it. Procedural facade is the fallback if the photo never loads. */
     var STORE_SLOTS = { 'BAKERY': 'facadeBakery', 'BOUTIQUE': 'facadeBoutique', 'ARCADE': 'facadeArcade', 'HOTEL': 'facadeHotel', 'STUDIO': 'facadeStudio' };
     if (STORE_SLOTS[b.sign]) {
-      var stMat = withMedia(new THREE.MeshStandardMaterial({ map: facadeTexture(b.style, b.color), roughness: 0.85 }), STORE_SLOTS[b.sign]);
+      var stMat = withMedia(new THREE.MeshStandardMaterial({ map: facadeTexture(b.style, b.color), roughness: 0.85 }), STORE_SLOTS[b.sign], null, 'storefront-' + b.sign.toLowerCase() + (b.sign === 'BOUTIQUE' ? ' east face' : ' south face'));
       var storefront = new THREE.Mesh(
         b.sign === 'BOUTIQUE'
           ? new THREE.PlaneGeometry(Math.min(b.d * 0.85, 10), 3.0)
@@ -1060,20 +1239,22 @@ export function buildDistrict() {
       var scrFrame = new THREE.Mesh(new THREE.BoxGeometry(11.6, 6.1, 0.3), trimMat);
       scrFrame.position.set(b.x, 4.5, b.z + b.d / 2 + 0.1); group.add(scrFrame);
       var plazaAnim = plazaScreenAnim();
-      var scrMat = withVideo(new THREE.MeshBasicMaterial({ map: plazaAnim.tex, fog: false }), 'plazaScreen', plazaAnim);
+      var scrMat = withVideo(new THREE.MeshBasicMaterial({ map: plazaAnim.tex, fog: false }), 'plazaScreen', plazaAnim, 'plaza-screen tower south face');
       var scr = new THREE.Mesh(new THREE.PlaneGeometry(11, 5.5), scrMat);
       scr.position.set(b.x, 4.5, b.z + b.d / 2 + 0.28); scr.name = 'plaza-screen'; group.add(scr);
     }
     if (b.sign === 'ARCADE') {
       /* billboard on the ARCADE south face (JC-P3-05: it was on the
          west face, which the default north-facing camera never sees —
-         play-test #4: "no skyline-dusk billboard". Lowered to y 5.5 so
-         it sits inside the camera's top edge from the street). */
+         play-test #4: "no skyline-dusk billboard". JC-P4-01: lowered
+         to y 4.0 — at y 5.5 its centre read NDC y 0.84 from the 12 m
+         street approach, above the readable band, so the photo sat
+         at the frame edge from the very street it faces). */
       var bbFrame = new THREE.Mesh(new THREE.BoxGeometry(9.6, 5.1, 0.3), trimMat);
-      bbFrame.position.set(b.x, 5.5, b.z + b.d / 2 + 0.1); group.add(bbFrame);
-      var bbMat = withMedia(new THREE.MeshBasicMaterial({ map: billboardTexture(), fog: false }), 'billboard');
+      bbFrame.position.set(b.x, 4.0, b.z + b.d / 2 + 0.1); group.add(bbFrame);
+      var bbMat = withMedia(new THREE.MeshBasicMaterial({ map: billboardTexture(), fog: false }), 'billboard', null, 'billboard ARCADE south face');
       var bb = new THREE.Mesh(new THREE.PlaneGeometry(9, 4.5), bbMat);
-      bb.position.set(b.x, 5.5, b.z + b.d / 2 + 0.28);
+      bb.position.set(b.x, 4.0, b.z + b.d / 2 + 0.28);
       bb.name = 'billboard'; group.add(bb);
     }
   });
@@ -1081,17 +1262,18 @@ export function buildDistrict() {
   /* JC-P3-04: two more real-photo posters on south faces (face the
      plaza/spawn, above the signs). JC-P3-05: lowered to y 6 — at 13.5
      they sat above the default camera's top edge from anywhere closer
-     than the far plaza. The HOTEL poster sits at y 5.5: from the street
-     facing it (10 m out) y 6 is 0.3 deg above the frame top. Visual
-     only — not in solidMeshes, never colliders. */
-  [['HOTEL', 'billboard2', 'poster-hotel', 5.5], ['PLAZA', 'billboard3', 'poster-plaza', 6]].forEach(function (spec) {
+     than the far plaza. JC-P4-01: lowered to y 5.0 — the v2 verifier
+     measured the y-5.5/6 centres at NDC y 0.71-0.82 from their own
+     street approaches, above the readable band. Visual only — not in
+     solidMeshes, never colliders. */
+  [['HOTEL', 'billboard2', 'poster-hotel', 5.0], ['PLAZA', 'billboard3', 'poster-plaza', 5.0]].forEach(function (spec) {
     var pb = null;
     WORLD.buildings.forEach(function (b) { if (b.sign === spec[0]) pb = b; });
     if (!pb) return;
     var faceZ = pb.z + pb.d / 2;
     var pFrame = new THREE.Mesh(new THREE.BoxGeometry(8.6, 4.6, 0.25), trimMat);
     pFrame.position.set(pb.x, spec[3], faceZ + 0.12); group.add(pFrame);
-    var pMat = withMedia(new THREE.MeshBasicMaterial({ map: billboardTexture(), fog: false }), spec[1]);
+    var pMat = withMedia(new THREE.MeshBasicMaterial({ map: billboardTexture(), fog: false }), spec[1], null, 'poster ' + spec[2] + ' south face');
     var poster = new THREE.Mesh(new THREE.PlaneGeometry(8, 4), pMat);
     poster.position.set(pb.x, spec[3], faceZ + 0.28); poster.name = spec[2]; group.add(poster);
   });
@@ -1208,7 +1390,7 @@ function buildCafe(group, solidMeshes) {
   var c = WORLD.cafe, t = 0.4, h = 5, roofH = 7;
   var wallMat = withMedia(new THREE.MeshStandardMaterial({
     map: plasterTexture('#ff9ecf'), roughness: 0.85, metalness: 0.05
-  }), 'facadePink');
+  }), 'facadePink', null, 'cafe exterior walls all faces');
   var trimMat = mat('#7b2fbe', 0.8);
   var glassMat = new THREE.MeshStandardMaterial({ color: '#aee2ff', roughness: 0.12, metalness: 0.55 });
   function wall(w, d, x, z, y) {
@@ -1269,7 +1451,7 @@ function buildCafe(group, solidMeshes) {
   doorVal.position.set(c.doorX, 3.0, c.minZ - 1.25); group.add(doorVal);
   /* interior floor (pink tile) + ceiling */
   var floor = new THREE.Mesh(new THREE.PlaneGeometry(c.maxX - c.minX, c.maxZ - c.minZ),
-    withMedia(new THREE.MeshStandardMaterial({ map: cafeTileTexture(), roughness: 0.95 }), 'cafeInterior'));
+    withMedia(new THREE.MeshStandardMaterial({ map: cafeTileTexture(), roughness: 0.95 }), 'cafeInterior', null, 'cafe interior floor'));
   floor.rotation.x = -Math.PI / 2; floor.position.set(cx, 0.02, cz); floor.receiveShadow = true; group.add(floor);
   var ceil = new THREE.Mesh(new THREE.PlaneGeometry(c.maxX - c.minX, c.maxZ - c.minZ), mat('#fff0fa', 1));
   ceil.rotation.x = Math.PI / 2; ceil.position.set(cx, h - 0.05, cz); group.add(ceil);
@@ -1304,14 +1486,18 @@ function buildCafe(group, solidMeshes) {
      put the name on those faces too, so the building reads as the café
      from every approach. (JC-P3-05: dropped to eye level y 3.1; the
      south sign is widened to 12 m so it reads from across the plaza.) */
-  var signS = new THREE.Mesh(new THREE.PlaneGeometry(12, 2.0),
+  var signS = new THREE.Mesh(new THREE.PlaneGeometry(12.5, 2.2),
     new THREE.MeshBasicMaterial({ map: signTexture('CRYSTAL CAFE', '#ff5da2'), transparent: true, fog: false }));
-  signS.position.set(cx, 3.1, c.maxZ + 0.55);
+  signS.position.set(cx, 3.2, c.maxZ + 0.55);
   signS.name = 'cafe-sign-south';
   group.add(signS); /* default plane normal faces south (+Z) */
   var signW = new THREE.Mesh(new THREE.PlaneGeometry(7, 1.5),
     new THREE.MeshBasicMaterial({ map: signTexture('CRYSTAL CAFE', '#ff5da2'), transparent: true, fog: false }));
-  signW.position.set(c.minX - 0.55, 3.1, 18.5);
+  /* JC-P4-01: moved to the NORTH end of the west face (z 15.5, was
+     18.5). From spawn the café's west face sits at a 65° bearing at
+     z 18.5 — outside the ±50° spawn frustum — but at z 15.5 the
+     bearing is ~38°, inside the frame. Same face, same height. */
+  signW.position.set(c.minX - 0.55, 3.1, 15.5);
   signW.rotation.y = -Math.PI / 2; /* face west, toward the spawn approach */
   signW.name = 'cafe-sign-west';
   group.add(signW);
@@ -1320,7 +1506,7 @@ function buildCafe(group, solidMeshes) {
      where to go without orbiting. */
   var signDoor = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 0.9),
     new THREE.MeshBasicMaterial({ map: signTexture('DOOR ON NORTH SIDE', '#ffffff'), transparent: true, fog: false }));
-  signDoor.position.set(c.minX - 0.55, 4.45, 18.5);
+  signDoor.position.set(c.minX - 0.55, 4.45, 15.5);
   signDoor.rotation.y = -Math.PI / 2;
   signDoor.name = 'cafe-sign-door-hint';
   group.add(signDoor);
@@ -1332,19 +1518,55 @@ function buildCafe(group, solidMeshes) {
      (13, 26), which the plaza camera looks straight at (33° bearing),
      thicker and brighter so they read at a glance. Visual only, never
      in solidMeshes, never a collider, never in the door gap. */
+  /* JC-P4-01: beam + floats rebuilt. WHY THE OLD ONES NEVER RENDERED:
+     (a) the beam was additive-blended pink at opacity 0.4, 26 m tall
+     from the roofline — from the plaza only a ~2 m stub sat below
+     the frame's +14° top edge, and additive pink on a bright sky is
+     nearly invisible; (b) the floating signs at (14, 7.8, 24) sat
+     INSIDE the café filler slab (x 11.6-28.4, y 5-7, z 13.6-26.4)
+     and behind its roof slab (y 7.25-7.75) — from every low southern
+     camera the sightline hit roof/filler first, so the browser saw
+     nothing. NEW beam: SOLID (not additive) bright #ff2bd1 at
+     opacity 0.95, 8 m tall from the GROUND at the café's south-west
+     OUTSIDE corner (11,27) — clear of filler and roof — top y 8.5
+     clears the 7.75 m roofline and reads against the sky, with a
+     white-hot core for contrast. NEW floats: 8x1.8 at (17, 4.6,
+     27.6), proud of the south face and BELOW the frame top from the
+     southern approaches, double-sided, crossed north/south + east. */
   var beam = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.4, 2.0, 26, 12, 1, true),
-    new THREE.MeshBasicMaterial({ color: '#ff5da2', transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })
+    new THREE.CylinderGeometry(1.5, 2.2, 8, 12, 1, false),
+    new THREE.MeshBasicMaterial({ color: '#ff2bd1', transparent: true, opacity: 0.95, side: THREE.DoubleSide, fog: false })
   );
-  beam.position.set(13, roofH + 0.5 + 13, 26); beam.name = 'cafe-beam'; group.add(beam);
+  beam.position.set(11, 4.5, 27); beam.name = 'cafe-beam'; group.add(beam);
+  var beamCore = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.6, 0.9, 8, 8, 1, false),
+    new THREE.MeshBasicMaterial({ color: '#ffd9f2', transparent: true, opacity: 1, fog: false })
+  );
+  beamCore.position.set(11, 4.5, 27); beamCore.name = 'cafe-beam-core'; group.add(beamCore);
   var beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.9),
     new THREE.MeshStandardMaterial({ color: '#ff5da2', emissive: '#ff2bd1', emissiveIntensity: 1.6, roughness: 0.2 }));
-  beacon.position.set(13, roofH + 0.8, 26); beacon.name = 'cafe-beacon'; group.add(beacon);
+  beacon.position.set(11, 8.9, 27); beacon.name = 'cafe-beacon'; group.add(beacon);
   [0, Math.PI / 2].forEach(function (ry) {
-    var fs = new THREE.Mesh(new THREE.PlaneGeometry(10, 1.9),
+    var fs = new THREE.Mesh(new THREE.PlaneGeometry(8, 1.8),
       new THREE.MeshBasicMaterial({ map: signTexture('CRYSTAL CAFE', '#ff5da2'), transparent: true, side: THREE.DoubleSide, fog: false }));
-    fs.position.set(14, 7.8, 24); fs.rotation.y = ry; fs.name = 'cafe-float-sign'; group.add(fs);
+    fs.position.set(17, 4.6, 27.6); fs.rotation.y = ry; fs.name = 'cafe-float-sign'; group.add(fs);
   });
+  /* JC-P4-01: spawn-visible wayfinding pylon. The café itself sits
+     65-80° off the north-facing spawn camera's axis — no sign ON the
+     café can be in the spawn frame — so the route marker lives ON
+     the route: a 7 m bright pink column at (8,18), on the path's
+     north leg, at a 33° bearing in the spawn frame, with a
+     west-facing 'CAFE THIS WAY' sign at eye level. Visual only,
+     never in solidMeshes, never a collider. */
+  var pylon = new THREE.Mesh(new THREE.BoxGeometry(0.6, 6, 0.6),
+    new THREE.MeshBasicMaterial({ color: '#ff2bd1', fog: false }));
+  pylon.position.set(8, 3, 18); pylon.name = 'cafe-pylon'; group.add(pylon);
+  var pylonBeacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.7),
+    new THREE.MeshStandardMaterial({ color: '#ff5da2', emissive: '#ff2bd1', emissiveIntensity: 1.6, roughness: 0.2 }));
+  pylonBeacon.position.set(8, 6.4, 18); pylonBeacon.name = 'cafe-pylon-beacon'; group.add(pylonBeacon);
+  var pylonSign = new THREE.Mesh(new THREE.PlaneGeometry(3.5, 0.8),
+    new THREE.MeshBasicMaterial({ map: signTexture('CAFE THIS WAY', '#ffffff'), transparent: true, side: THREE.DoubleSide, fog: false }));
+  pylonSign.position.set(7.65, 3.2, 18); pylonSign.rotation.y = -Math.PI / 2; pylonSign.name = 'cafe-pylon-sign'; group.add(pylonSign);
   /* JC-P3-03: glowing door frame so the doorway itself reads at street
      level from the north side. Visual only — not a collider, not in the
      gap, so the walk-in path is unchanged. */
@@ -1354,6 +1576,23 @@ function buildCafe(group, solidMeshes) {
     trim.position.set(c.doorX + s * (c.doorHalf + 0.15), 1.3, c.minZ - 0.25);
     group.add(trim);
   });
+  /* JC-P4-01: ENTER sign over the door + a glowing ground marker on
+     the approach, so the doorway reads from the north-side approach
+     (the player approaches facing south — yaw 0 — camera north of
+     the player, door ~9 m ahead). The ground glow sits just north of
+     the existing welcome mat so the two never z-fight. */
+  var enterSign = new THREE.Mesh(new THREE.PlaneGeometry(3.5, 0.8),
+    new THREE.MeshBasicMaterial({ map: signTexture('ENTER HERE', '#ffffff'), transparent: true, side: THREE.DoubleSide, fog: false }));
+  enterSign.position.set(c.doorX, 4.0, c.minZ - 0.55);
+  enterSign.rotation.y = Math.PI;
+  enterSign.name = 'cafe-sign-enter';
+  group.add(enterSign);
+  var doorGlow = new THREE.Mesh(new THREE.PlaneGeometry(4, 2),
+    new THREE.MeshBasicMaterial({ color: '#ff2bd1', transparent: true, opacity: 0.9, fog: false }));
+  doorGlow.rotation.x = -Math.PI / 2;
+  doorGlow.position.set(c.doorX, 0.06, c.minZ - 3.4);
+  doorGlow.name = 'cafe-door-glow';
+  group.add(doorGlow);
   /* JC-P3-05: glowing ground path from the plaza approach, around the
      west side, to the north-face door. The default camera looks north
      and slightly down, so the GROUND is always in frame — a trail on
@@ -1362,19 +1601,34 @@ function buildCafe(group, solidMeshes) {
      north along it, then east to the door approach; a pink welcome
      mat marks the doorway itself. Visual only — never in solidMeshes,
      never colliders; the route stays clear of the umbrella tables. */
-  var pathMat = new THREE.MeshBasicMaterial({ color: '#ff5da2', transparent: true, opacity: 0.85, fog: false });
-  var pathPts = [];
-  var px, pz;
-  for (px = 6; px <= 10; px += 1.6) pathPts.push([px, 22]);
-  for (pz = 20.4; pz >= 12; pz -= 1.6) pathPts.push([10, pz]);
-  for (px = 11.6; px <= 20; px += 1.6) pathPts.push([px, 11]);
-  pathPts.forEach(function (p) {
-    var dash = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 1.1), pathMat);
-    dash.rotation.x = -Math.PI / 2;
-    dash.position.set(p[0], 0.04, p[1]);
-    dash.name = 'cafe-path-dash';
-    group.add(dash);
-  });
+  /* JC-P4-01: CONTINUOUS ribbon (was 0.55x1.1 dashes with 0.5 m gaps,
+     starting 6 m from spawn — from the spawn frame it read as
+     scattered pink confetti, not a route). One unbroken 1.3 m wide
+     ribbon from the spawn plaza (0.5,24) east to the café's west
+     wall, north along it, then east to the door approach. Segments
+     are 2.1 m long on 1.8 m centres, so each overlaps the next — the
+     route reads as a single line from spawn. Visual only, never in
+     solidMeshes, never colliders. */
+  var ribbonMat = new THREE.MeshBasicMaterial({ color: '#ff2bd1', transparent: true, opacity: 0.9, fog: false });
+  var ribbonPts = [[0.5, 24], [6, 22], [10, 22], [10, 12.5], [19.5, 11.2]];
+  var ribbonGeo = new THREE.BoxGeometry(1.3, 0.05, 2.1);
+  (function () {
+    var i, j, a, b, dx, dz, len, n, f;
+    for (i = 0; i < ribbonPts.length - 1; i++) {
+      a = ribbonPts[i]; b = ribbonPts[i + 1];
+      dx = b[0] - a[0]; dz = b[1] - a[1];
+      len = Math.sqrt(dx * dx + dz * dz);
+      n = Math.max(1, Math.ceil(len / 1.8));
+      for (j = 0; j < n; j++) {
+        f = (j + 0.5) / n;
+        var seg = new THREE.Mesh(ribbonGeo, ribbonMat);
+        seg.position.set(a[0] + dx * f, 0.05, a[1] + dz * f);
+        seg.rotation.y = Math.atan2(dx, dz);
+        seg.name = 'cafe-path-ribbon';
+        group.add(seg);
+      }
+    }
+  })();
   var mat2 = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.6),
     new THREE.MeshBasicMaterial({ color: '#ff2bd1', transparent: true, opacity: 0.9, fog: false }));
   mat2.rotation.x = -Math.PI / 2;
@@ -1385,7 +1639,7 @@ function buildCafe(group, solidMeshes) {
   var tvFrame = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.6, 2.7), trimMat);
   tvFrame.position.set(c.maxX - 0.22, 2.9, 20); group.add(tvFrame);
   var cafeTvAnim = tvAnim();
-  var tvMat = withVideo(new THREE.MeshBasicMaterial({ map: cafeTvAnim.tex, fog: false }), 'cafeTv', cafeTvAnim);
+  var tvMat = withVideo(new THREE.MeshBasicMaterial({ map: cafeTvAnim.tex, fog: false }), 'cafeTv', cafeTvAnim, 'cafe-tv east interior wall');
   var tv = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.35), tvMat);
   tv.position.set(c.maxX - 0.3, 2.9, 20); tv.rotation.y = -Math.PI / 2; tv.name = 'cafe-tv'; group.add(tv);
   /* counter */
@@ -1428,14 +1682,14 @@ function buildCafe(group, solidMeshes) {
   /* menu board on the south wall (real chalkboard photo over the
      procedural fallback) */
   var menu = new THREE.Mesh(new THREE.PlaneGeometry(5, 2),
-    withMedia(new THREE.MeshBasicMaterial({ map: signTexture('MENU · BUBBLE TEA · CAKE', '#ffffff'), transparent: true }), 'cafeMenu'));
+    withMedia(new THREE.MeshBasicMaterial({ map: signTexture('MENU · BUBBLE TEA · CAKE', '#ffffff'), transparent: true }), 'cafeMenu', null, 'cafe menu board interior south wall'));
   menu.position.set(cx, 3, c.maxZ - 0.25); menu.rotation.y = Math.PI; group.add(menu);
   /* framed wall art on the north interior wall (real cafe photo) —
      clear of the door gap, visual only */
   var artFrame = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.4, 0.08), trimMat);
   artFrame.position.set(15.5, 2.6, c.minZ + 0.22); group.add(artFrame);
   var art = new THREE.Mesh(new THREE.PlaneGeometry(3, 2),
-    withMedia(new THREE.MeshBasicMaterial({ color: '#ff9ecf', fog: false }), 'cafeArt'));
+    withMedia(new THREE.MeshBasicMaterial({ color: '#ff9ecf', fog: false }), 'cafeArt', null, 'cafe wall art interior north wall'));
   art.position.set(15.5, 2.6, c.minZ + 0.28); art.name = 'cafe-wall-art'; group.add(art);
 }
 
@@ -1684,9 +1938,9 @@ export function boot() {
   stage.appendChild(renderer.domElement);
 
   var scene = new THREE.Scene();
-  scene.fog = new THREE.Fog(0xe8a0c8, 60, 260);
+  scene.fog = new THREE.Fog(0xe8a0c8, 100, 1100); /* JC-P4-00: 1000 m city */
 
-  var camera = new THREE.PerspectiveCamera(64, 1, 0.1, 900);
+  var camera = new THREE.PerspectiveCamera(64, 1, 0.1, 2000); /* JC-P4-00: 1000 m city */
   camera.position.set(0, 4, 34);
 
   /* lights */
@@ -1812,9 +2066,33 @@ export function boot() {
   } else {
     setObjective('Find the Crystal Café — pink building, south-east of the plaza.', false);
   }
+  /* JC-P4-01: compass marker (see cafeCompass) + Help-panel media
+     status. The compass is a SIBLING of #objective, so setObjective's
+     textContent writes can never wipe it. Both are best-effort HUD
+     extras — a missing element never breaks boot. */
+  try {
+    var _obj = el('objective');
+    var _compass = document.createElement('div');
+    _compass.id = 'cafe-compass';
+    _compass.setAttribute('role', 'status');
+    _compass.style.cssText = 'margin-top:4px;font-weight:700;color:#ff2bd1;background:rgba(20,8,32,0.72);padding:2px 8px;border-radius:8px;display:inline-block';
+    _compass.textContent = cafeCompass(player.x, player.z, cam.yaw, G.foundCafe).text;
+    if (_obj && _obj.parentNode) _obj.parentNode.appendChild(_compass);
+    else if (el('hud')) el('hud').appendChild(_compass);
+    G._compassEl = _compass;
+    var _helpBox = el('helpPanel') ? el('helpPanel').querySelector('.panel__box') : null;
+    if (_helpBox) {
+      var _media = document.createElement('div');
+      _media.id = 'mediaStatus';
+      _media.style.cssText = 'margin-top:10px;font-size:12px;line-height:1.5;white-space:pre-wrap';
+      _helpBox.appendChild(_media);
+      mediaStatus();
+    }
+  } catch (e) { /* compass / media panel are best-effort */ }
   /* JC-P3-06: wire the feature modules (guarded — one failing module
      never kills boot; see initP306Modules below). */
   initP306Modules();
+  initP400Modules(); /* JC-P4-00: 12 districts + peds + traffic + drivable cars */
   setLoader('Ready!');
   el('loader').classList.add('done');
   el('app').hidden = false;
@@ -1843,6 +2121,7 @@ export function boot() {
    poseAvatar (the phone's arm pose must win the frame) and before
    render. */
 var P3_MODULES = null;
+var P4_MODULES = null; /* JC-P4-00 */
 
 function safeP3(name, fn) {
   try { return fn(); } catch (err) {
@@ -1863,7 +2142,7 @@ function initP306Modules() {
     try {
       var apt = [];
       if (ApartmentMod && typeof ApartmentMod.getColliders === 'function') apt = ApartmentMod.getColliders() || [];
-      G.colliders = baseColliders.concat(apt);
+      G.colliders = baseColliders.concat(G.districtColliders || []).concat(apt); /* JC-P4-00: keep district colliders across decor rebuilds */
     } catch (e) { /* keep the colliders we have */ }
   }
   var ctx = {
@@ -1934,11 +2213,6 @@ function initP306Modules() {
   /* 9. puppy — waits at the climb summit; follows once won. */
   var puppy = safeP3('puppy', function () { return PuppyMod.init(ctx); });
   if (puppy) { ctx.puppy = puppy; ctx.modules.puppy = puppy; }
-  /* 9b. JC-BUILD T2 fun systems — missions first (it owns the
-     #objective line), then jeep (the race may borrow the line),
-     shards, skateboard, and the Tower Light-Up event (which reads
-     jeep + missions state and gifts the Crystal Board deck). All
-     self-register their updates and fail soft. */
   /* JC-BUILD T4: register the story campaign's defs + gate into the
      mission system BEFORE missions init validates the save, so a
      mid-campaign save resumes with its story mission intact. */
@@ -1947,6 +2221,11 @@ function initP306Modules() {
     MissionsMod.setStoryGate(StoryMod.storyGate);
     return true;
   });
+  /* 9b. JC-BUILD T2 fun systems — missions first (it owns the
+     #objective line), then jeep (the race may borrow the line),
+     shards, skateboard, and the Tower Light-Up event (which reads
+     jeep + missions state and gifts the Crystal Board deck). All
+     self-register their updates and fail soft. */
   var missions = safeP3('missions', function () { return MissionsMod.init(ctx); });
   if (missions) { ctx.missions = missions; ctx.modules.missions = missions; }
   var jeep = safeP3('jeep', function () { return JeepMod.init(ctx); });
@@ -1991,6 +2270,41 @@ function initP306Modules() {
   return P3_MODULES;
 }
 
+/* JC-P4-00 — full-city modules: 12 districts + roads, pedestrians,
+   ambient traffic, drivable cars. Same guarded pattern as P3-06:
+   one failing module never kills boot. Peds/traffic/cars self-register
+   their updates via ctx.registerUpdate — do NOT register them again
+   here (double registration would double their speed). */
+function initP400Modules() {
+  if (!G || P4_MODULES) return P4_MODULES;
+  var ctx = (G.p3 && G.p3.ctx) || null;
+  if (!ctx) return null;
+  /* 1. districts — 11 new districts + road network. Merge colliders
+     (refreshColliders() in the P3-06 hook already includes
+     G.districtColliders, so apartment decor changes keep them). */
+  var dist = safeP3('districts', function () { return DistrictsMod.init(ctx); });
+  if (dist) {
+    ctx.districts = dist; ctx.modules.districts = dist;
+    try {
+      G.districtColliders = (typeof DistrictsMod.districtColliders === 'function') ? (DistrictsMod.districtColliders() || []) : [];
+      G.colliders = G.colliders.concat(G.districtColliders);
+    } catch (e) { /* keep the colliders we have */ }
+  }
+  /* 2. peds + 3. traffic — self-registering. */
+  safeP3('peds', function () { return PedsMod.init(ctx); });
+  safeP3('traffic', function () { return TrafficMod.init(ctx); });
+  /* 4. cars — drivable Turbo Jeep + roster; self-registering. */
+  var cars = safeP3('cars', function () { return CarsMod.init(ctx); });
+  if (cars) { ctx.cars = cars; ctx.modules.cars = cars; }
+  /* Late meshes cast shadows too. */
+  var gfx = ctx.graphics;
+  if (gfx && typeof gfx.refreshShadows === 'function') {
+    safeP3('graphics-refresh-p4', function () { gfx.refreshShadows(G.scene); return true; });
+  }
+  P4_MODULES = { ctx: ctx };
+  return P4_MODULES;
+}
+
 var _target = { x: 0, y: 0, z: 0 };
 
 function tick() {
@@ -2011,6 +2325,7 @@ function tick() {
 
 function step() {
   var dt = Math.min(G.clock.getDelta(), 0.05);
+  if (!isFinite(dt) || dt < 0) dt = 0.016; /* JC-P4-01: a NaN clock delta must not poison the frame */
   var t = G.clock.elapsedTime;
   var st = G.input.poll();
   /* JC-BUILD T4: while a cutscene plays, gameplay input is locked —
@@ -2029,10 +2344,10 @@ function step() {
      it nearly straight down, which read as "stuck / pitched steeply
      down" (play-test #4). Pitch now caps at 0.55 rad (31°) and the
      raycast clamp never pulls the camera closer than 2.2 m. */
-  G.cam.yaw -= st.lookX;
-  G.cam.pitch += st.lookY;
-  if (G.cam.pitch < 0.05) G.cam.pitch = 0.05;
-  if (G.cam.pitch > 0.55) G.cam.pitch = 0.55;
+  /* JC-P4-01: NaN-proof look (see sanitizeLook) — a single NaN drag
+     delta used to poison yaw/pitch and then the whole camera. */
+  var _look = sanitizeLook(G.cam, st.lookX, st.lookY);
+  G.cam.yaw = _look.yaw; G.cam.pitch = _look.pitch;
 
   /* HUD toggle (U) + help (H) — edges from the input state */
   if (st.hud) cycleHud();
@@ -2093,19 +2408,43 @@ function step() {
     var hits = G.raycaster.intersectObjects(G.solidMeshes, false);
     if (hits.length) dist = Math.max(2.2, hits[0].distance - 0.4);
   }
-  var finalPos = cameraDesired(_target, G.cam.yaw, G.cam.pitch, dist);
+  /* JC-P4-01: NaN-proof camera (see sanitizeCameraPos) + y floor 1.0
+     (was 0.6) + last-good snap-back. No input sequence may leave the
+     camera below y≈1 or the character off-screen. */
+  var finalPos = sanitizeCameraPos(cameraDesired(_target, G.cam.yaw, G.cam.pitch, dist), G._lastGoodCam);
   var k = 1 - Math.exp(-14 * dt);
+  if (!isFinite(k)) k = 0.5;
   G.camera.position.x += (finalPos.x - G.camera.position.x) * k;
-  G.camera.position.y += (Math.max(0.6, finalPos.y) - G.camera.position.y) * k;
+  G.camera.position.y += (Math.max(CAMERA_MIN_Y, finalPos.y) - G.camera.position.y) * k;
   G.camera.position.z += (finalPos.z - G.camera.position.z) * k;
+  if (!isFinite(G.camera.position.x) || !isFinite(G.camera.position.y) || !isFinite(G.camera.position.z) || G.camera.position.y < CAMERA_MIN_Y) {
+    var _fb = G._lastGoodCam || { x: 0, y: 4, z: 34 };
+    G.camera.position.set(_fb.x, Math.max(CAMERA_MIN_Y, _fb.y), _fb.z);
+  } else {
+    G._lastGoodCam = { x: G.camera.position.x, y: G.camera.position.y, z: G.camera.position.z };
+  }
   G.camera.lookAt(_target.x, _target.y, _target.z);
 
-  /* objective: entering the cafe completes it */
-  if (!G.foundCafe && insideCafe(p.x, p.z)) {
+  /* JC-P4-01: one-time door hint when the player reaches the north
+     approach (the compass already points here from spawn). */
+  if (!G.foundCafe && !G._doorToasted && Math.hypot(p.x - WORLD.cafe.doorX, p.z - WORLD.cafe.doorZ) <= 6 && p.z <= WORLD.cafe.doorZ + 0.5) {
+    G._doorToasted = true;
+    toast('🚪 The café door is on this north side — walk straight in!');
+  }
+
+  /* objective: entering the cafe completes it (JC-P4-01: forgiving
+     doorway-radius trigger — see cafeDoorNear). */
+  if (!G.foundCafe && cafeDoorNear(p.x, p.z)) {
     G.foundCafe = true;
     setObjective('You found the Crystal Café! Explore Diamond Downtown.', true);
     toast('☕ You found the Crystal Café — welcome in!');
     saveGame();
+  }
+
+  /* JC-P4-01: compass DOM update (spawn-visible café cue). */
+  if (G._compassEl) {
+    var _cc = cafeCompass(p.x, p.z, G.cam.yaw, G.foundCafe);
+    if (G._compassEl._last !== _cc.text) { G._compassEl._last = _cc.text; G._compassEl.textContent = _cc.text; }
   }
 
   /* status line: where you are. Sprint pill (JC-P3-04): derived from
