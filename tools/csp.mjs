@@ -11,13 +11,25 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const SKIP = new Set(['lib', 'assets', 'node_modules', '.git', 'tests', 'tools', 'docs', '.wrangler', 'scratch']);
 const check = process.argv.includes('--check');
 
+/* R2 media origin (JC-P4-04): all 19 MEDIA_SLOTS photos/videos live on
+   this bucket. It MUST stay in img-src + media-src: JC-P4-01 added it to
+   _headers by hand, the JC-OVERHAUL re-integration (09e59fc2) regenerated
+   the CSP from this BASE (which lacked it) and silently re-blocked every
+   R2 photo/video in the browser - play-test #8 FAIL 5. Do not remove. */
+const R2_MEDIA = 'https://pub-a386373fe53b4932b1913f8c5425cabc.r2.dev';
+/* Radio + multiplayer origins (JC-P4-04): JC-P4-01/P4-02 added these to
+   _headers by hand (jadon.pro radio, PeerJS signalling) and the
+   JC-OVERHAUL re-integration (09e59fc2) regenerated the CSP from this
+   BASE (which lacked them) and silently re-blocked both in the browser
+   - play-test #8 FAIL 4 (multiplayer join) + FAIL 5 (plaza video
+   radio). Do not remove. */
 export const BASE = {
   'default-src': ["'self'"],
   'script-src': ["'self'"],
   'style-src': ["'self'"],
-  'img-src': ["'self'", 'data:'],
-  'media-src': ["'self'"],
-  'connect-src': ["'self'"],
+  'img-src': ["'self'", 'data:', R2_MEDIA],
+  'media-src': ["'self'", R2_MEDIA, 'https://jadon.pro'],
+  'connect-src': ["'self'", R2_MEDIA, 'https://jadon.pro', 'https://0.peerjs.com', 'wss://0.peerjs.com'],
   'font-src': ["'self'"],
   'object-src': ["'none'"],
   'base-uri': ["'self'"],

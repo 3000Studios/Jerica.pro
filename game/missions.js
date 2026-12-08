@@ -563,12 +563,22 @@ export function init(ctx) {
         if (near && !shopWins) {
           var def0 = ms.active ? missionById(ms.active) : null;
           var offer = !def0 ? offerFor(near) : null;
-          promptEl.textContent = (def0 && def0.giver === near)
-            ? '💬 Talk to ' + GIVERS[near].name + ' — press E / tap USE'
-            : (offer)
+          /* JC-P4-04 (play-test #8, Pippa): when the ACTIVE mission
+             already belongs to this giver, E only re-says the mission
+             text as a toast (talkTo, below) — there is no dialog or
+             cutscene to open; the story cutscenes play on accept /
+             at the objective, not on re-talk. Showing "Talk to … —
+             press E" promises a conversation that never comes, so
+             hide the pill; the objective line already carries the
+             instruction. E itself still works (re-says the hint). */
+          if (def0 && def0.giver === near) {
+            promptEl.style.display = 'none';
+          } else {
+            promptEl.textContent = (offer)
               ? (offer.story ? '📖 ' : '⭐ ') + GIVERS[near].name + ' has a mission: "' + offer.title + '" — press E / tap USE'
               : '💬 Say hi to ' + GIVERS[near].name + ' — press E / tap USE';
-          promptEl.style.display = 'block';
+            promptEl.style.display = 'block';
+          }
         } else promptEl.style.display = 'none';
       }
       if (near && st && st.interact) { st.interact = false; talkTo(near); }

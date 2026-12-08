@@ -46,6 +46,13 @@ export var DAD_CONFIG = {
   PARKED_STAY: 60,           /* seconds DAD waits by the truck */
   DANCE_SECONDS: 4,
   TRUCK_SPEED: 9,            /* m/s drive-in / drive-off */
+  BEACON_COLOR: '#ff9f43',   /* JC-P4-04: beacon orange — matches the
+                                phone map marker colour for DAD (#ff9f43,
+                                phone.js) so the 3D beam and the map agree */
+  APPROACH_RANGE: 12,        /* JC-P4-04: metres — inside this the HUD
+                                pill shows distance + a turn arrow and the
+                                prompt pill points at the beacon. The talk
+                                itself still needs TALK_RANGE (2.6 m). */
   ENTER: { x: -95, z: 34 },  /* west edge of the map, clear south lane */
   STOP: { x: -8, z: 34 },    /* park spot: plaza south edge, clear of the
                                 cafe door lane (door x20 z14) and of every
@@ -260,6 +267,69 @@ function buildTruck(T) {
   return { group: g, wheels: wheels };
 }
 
+/* ---------------- DAD beacon (JC-P4-04, play-test #8 FAIL 6) -----------
+   Root cause of the fail: DAD parks at (-8, 34), SOUTH of the spawn
+   (0, 24) — behind the spawn camera, which faces north at the tower.
+   The truck + DAD were in the scene and visible (the +20 paintball
+   toast proves arrive() ran), but there was no beacon, no map cue the
+   player could read (the phone map markers piled into one unreadable
+   cluster, FAIL 2), no direction in the HUD pill, and the talk prompt
+   only appears inside 2.6 m. A player who searched the cafe / plaza /
+   fountain / tower / jeep — all north of spawn — never had a reason
+   to walk south to the park spot. The T3 overhaul did NOT break this:
+   its dad.js change (+66/-21) is only the weapons hook inside fire();
+   arrive(), the truck, the DAD figure and the prompt are byte-intact
+   from V13 (verified against the V13 file).
+   Same proven recipe as the pet home beacon (pets.js) and the cafe
+   beam: SOLID MeshBasicMaterial (never additive), fog:false so
+   distance fog never swallows it, ground ring + 9 m beam + white-hot
+   core + pulsing emissive octahedron on top. Visual only: never added
+   to any collider list. Sits on the truck while it drives in (so the
+   arrival is visible from anywhere on the plaza), then on DAD while
+   he is parked. Hidden in every other phase. */
+function buildBeacon(T) {
+  var color = DAD_CONFIG.BEACON_COLOR;
+  var g = new T.Group(); g.name = 'dadBeacon';
+  var ring = new T.Mesh(
+    new T.RingGeometry(1.2, 1.7, 28),
+    new T.MeshBasicMaterial({ color: color, transparent: true, opacity: 0.85, side: T.DoubleSide, fog: false })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.06;
+  ring.name = 'dad-beacon-ring';
+  g.add(ring);
+  /* Slimmer + more transparent than the cafe beam (r 1.5-2.2, 0.95):
+     DAD stands INSIDE the beam, and a fat opaque column would hide
+     the very character it marks (same reason as the pet beacon). */
+  var beam = new T.Mesh(
+    new T.CylinderGeometry(0.55, 0.8, 9, 12, 1, true),
+    new T.MeshBasicMaterial({ color: color, transparent: true, opacity: 0.5, side: T.DoubleSide, fog: false, depthWrite: false })
+  );
+  beam.position.y = 4.5;
+  beam.name = 'dad-beacon-beam';
+  g.add(beam);
+  var core = new T.Mesh(
+    new T.CylinderGeometry(0.22, 0.32, 9, 8, 1, true),
+    new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9, side: T.DoubleSide, fog: false, depthWrite: false })
+  );
+  core.position.y = 4.5;
+  core.name = 'dad-beacon-core';
+  g.add(core);
+  var top = new T.Mesh(
+    new T.OctahedronGeometry(0.55),
+    new T.MeshStandardMaterial({ color: color, emissive: color, emissiveIntensity: 1.6, roughness: 0.2 })
+  );
+  top.position.y = 9.4;
+  top.castShadow = true;
+  top.name = 'dad-beacon-top';
+  g.add(top);
+  g.userData.ring = ring;
+  g.userData.beam = beam;
+  g.userData.core = core;
+  g.userData.top = top;
+  return g;
+}
+
 /* ---------------- no-op api (init failed soft) ---------------- */
 function noopApi() {
   return {
@@ -267,6 +337,7 @@ function noopApi() {
     state: { phase: 'off', paintballs: 0, coins: 0, health: 100, visits: 0, dancing: false },
     shoot: function () { return false; },
     talk: function () { return false; },
+    getLivePosition: function () { return null; },
     dispose: function () {}
   };
 }
@@ -297,7 +368,11 @@ export function init(ctx) {
     dadGroup.visible = false; truckGroup.visible = false;
     dadGroup.position.set(DAD_CONFIG.DAD_STAND.x, 0, DAD_CONFIG.DAD_STAND.z);
     truckGroup.position.set(DAD_CONFIG.ENTER.x, 0, DAD_CONFIG.ENTER.z);
-    if (scene) { try { scene.add(dadGroup); scene.add(truckGroup); } catch (e) { /* headless: keep going */ } }
+    /* JC-P4-04 beacon (see buildBeacon): hidden until a visit starts. */
+    var beaconGroup = buildBeacon(T);
+    beaconGroup.visible = false;
+    beaconGroup.position.set(DAD_CONFIG.STOP.x, 0, DAD_CONFIG.STOP.z);
+    if (scene) { try { scene.add(dadGroup); scene.add(truckGroup); scene.add(beaconGroup); } catch (e) { /* headless: keep going */ } }
 
     var raycaster = new T.Raycaster();
     var tmpDir = new T.Vector3();
@@ -371,7 +446,7 @@ export function init(ctx) {
         fireBtnEl.id = 'dadFireBtn';
         fireBtnEl.textContent = '🎨 FIRE';
         fireBtnEl.setAttribute('aria-label', 'Shoot a paintball (no mouse capture needed)');
-        fireBtnEl.style.cssText = 'position:absolute;left:14px;top:270px;z-index:30;width:64px;height:64px;' +
+        fireBtnEl.style.cssText = 'position:absolute;left:14px;top:420px;z-index:30;width:64px;height:64px;' +
           'border-radius:50%;border:2px solid rgba(255,210,31,.9);background:rgba(60,30,10,.72);' +
           'color:#ffe9a8;font:800 12px/1.1 system-ui,sans-serif;cursor:pointer;' +
           'touch-action:none;user-select:none;-webkit-user-select:none;';
@@ -411,8 +486,21 @@ export function init(ctx) {
          waiting (play-test #6 had no HUD mention of DAD at all, so a
          dead timer and a running one looked identical). */
       if (S.phase === 'idle') txt += ' · 🚚 DAD in ' + fmtClock(S.waitLeft);
-      else if (S.phase === 'arriving') txt += ' · 🚚 DAD on his way!';
-      else if (S.phase === 'parked') txt += ' · 🚚 DAD is here!';
+      else if (S.phase === 'arriving' || S.phase === 'parked') {
+        /* JC-P4-04: the old pill said only "DAD is here!" — no
+           direction, no distance, and the park spot sits behind the
+           spawn camera. Now it points: "🚚 DAD is here! 10m ↙". */
+        var tgt = liveTargetPos();
+        var suffix = S.phase === 'arriving' ? ' on his way!' : ' is here!';
+        if (tgt) {
+          var pp2 = playerPos();
+          var dd = Math.round(dist2(pp2.x, pp2.z, tgt.x, tgt.z));
+          var arrow = targetArrow(tgt);
+          txt += ' · 🚚 DAD' + suffix + ' ' + dd + 'm' + (arrow ? ' ' + arrow : '');
+        } else {
+          txt += ' · 🚚 DAD' + suffix;
+        }
+      }
       else if (S.phase === 'leaving') txt += ' · 🚚 DAD left';
       if (txt !== S.lastHud) { S.lastHud = txt; hudEl.textContent = txt; }
     }
@@ -423,6 +511,43 @@ export function init(ctx) {
     function inputState() {
       if (G && G.input && G.input.state) return G.input.state;
       return null;
+    }
+    /* JC-P4-04: where DAD can be found right now — the truck while it
+       drives in, DAD himself while parked, null in every other phase.
+       This is what the beacon tracks, what the HUD pill points at, and
+       what the phone map marker should read (see api.getLivePosition;
+       jerica-game.js currently overwrites dad.getPosition after init
+       with a version that returns null while arriving — the coordinator
+       should point it at getLivePosition so the marker shows the
+       drive-in too). */
+    function liveTargetPos() {
+      if (S.phase === 'arriving') return { x: truckGroup.position.x, z: truckGroup.position.z };
+      if (S.phase === 'parked') return { x: dadGroup.position.x, z: dadGroup.position.z };
+      return null;
+    }
+    /* JC-P4-04: turn arrow toward the live target, from the camera's
+       point of view (same math as the cafe compass, but against the
+       camera forward instead of the player yaw — the camera is what
+       the player actually sees through). Returns '' with no camera. */
+    function targetArrow(target) {
+      if (!target || !G || !G.camera || typeof G.camera.getWorldDirection !== 'function') return '';
+      var pp = playerPos();
+      var tx = target.x - pp.x, tz = target.z - pp.z;
+      var d = Math.sqrt(tx * tx + tz * tz);
+      if (d < 0.5) return '';
+      tx /= d; tz /= d;
+      try { G.camera.getWorldDirection(tmpDir); } catch (e) { return ''; }
+      var fx = tmpDir.x, fz = tmpDir.z;
+      var fl = Math.sqrt(fx * fx + fz * fz);
+      if (fl < 0.01) return '';
+      fx /= fl; fz /= fl;
+      var dot = fx * tx + fz * tz;
+      var cross = fz * tx - fx * tz; /* >0: target is to the camera's left */
+      if (dot > 0.7) return '↑';
+      if (dot < -0.7) return '↓';
+      if (cross > 0.3) return dot > 0 ? '↖' : '↙';
+      if (cross < -0.3) return dot > 0 ? '↗' : '↘';
+      return cross >= 0 ? '←' : '→';
     }
 
     /* --- poses --- */
@@ -474,6 +599,11 @@ export function init(ctx) {
       truckGroup.rotation.y = 0; /* built facing +X: drives east */
       truckGroup.visible = true;
       dadGroup.visible = false;
+      /* JC-P4-04: the beacon rides the truck in, so the arrival is
+         visible from anywhere on the plaza, not just at the park spot. */
+      beaconGroup.position.set(DAD_CONFIG.ENTER.x, 0, DAD_CONFIG.ENTER.z);
+      beaconGroup.visible = true;
+      if (promptEl) promptEl.style.display = 'none';
       play('car');
       say('🚚 DAD is driving in…');
     }
@@ -489,12 +619,17 @@ export function init(ctx) {
       dadGroup.rotation.y = Math.atan2(pp.x - dadGroup.position.x, pp.z - dadGroup.position.z);
       S.danceSpin = dadGroup.rotation.y;
       dadGroup.visible = true;
+      /* JC-P4-04: beacon moves off the truck onto DAD — the ring marks
+         the exact spot to walk to for the talk. */
+      beaconGroup.position.set(DAD_CONFIG.DAD_STAND.x, 0, DAD_CONFIG.DAD_STAND.z);
+      beaconGroup.visible = true;
       persist();
       say('🚚 DAD\'s here! +' + DAD_CONFIG.PAINTBALLS_PER_VISIT + ' paintballs — go say hi!');
     }
     function startLeaving() {
       S.phase = 'leaving';
       dadGroup.visible = false; /* DAD hops back in the truck */
+      beaconGroup.visible = false;
       if (promptEl) promptEl.style.display = 'none';
       truckGroup.rotation.y = Math.PI; /* turn around: drives west, off-map */
       play('car');
@@ -673,6 +808,22 @@ export function init(ctx) {
       }
     }
 
+    /* JC-P4-04: one owner for the prompt pill's text + visibility, so
+       the talk / approach / hidden states can never fight each other
+       across the arriving / parked / idle branches. textContent is
+       only rewritten when it actually changes. */
+    var lastPromptText = '';
+    function setPrompt(text) {
+      if (!promptEl) return;
+      if (text) {
+        if (lastPromptText !== text) { promptEl.textContent = text; lastPromptText = text; }
+        promptEl.style.display = 'block';
+      } else {
+        lastPromptText = '';
+        promptEl.style.display = 'none';
+      }
+    }
+
     /* --- per-frame update --- */
     S.age = 0;
     function step(dt, t) {
@@ -711,6 +862,16 @@ export function init(ctx) {
         truckGroup.position.x = Math.min(tx, DAD_CONFIG.STOP.x);
         truckGroup.position.y = Math.abs(Math.sin(S.age * 9)) * 0.03; /* engine bob */
         truck.wheels.forEach(function (w) { w.rotation.z -= (DAD_CONFIG.TRUCK_SPEED * dt) / 0.35; });
+        /* JC-P4-04: beacon rides the truck; the pill points at it
+           while the player is close enough to act on it. */
+        beaconGroup.position.x = truckGroup.position.x;
+        beaconGroup.position.z = truckGroup.position.z;
+        var ap = playerPos();
+        if (dist2(ap.x, ap.z, truckGroup.position.x, truckGroup.position.z) <= DAD_CONFIG.APPROACH_RANGE) {
+          setPrompt('🚚 DAD is driving in — follow the orange beam!');
+        } else {
+          setPrompt('');
+        }
         if (truckGroup.position.x >= DAD_CONFIG.STOP.x) { truckGroup.position.y = 0; arrive(); }
       } else if (S.phase === 'parked') {
         S.parkedT -= dt;
@@ -725,10 +886,18 @@ export function init(ctx) {
            JC-P4-03: only consume the edge when a talk can actually
            happen — while DAD is dancing the prompt is hidden, so an E
            pressed then belongs to another module (shop / car / tower)
-           and must not be swallowed here. */
+           and must not be swallowed here.
+           JC-P4-04: the talk pill alone is not a finder. Inside
+           APPROACH_RANGE (12 m) but outside TALK_RANGE the pill points
+           at the orange beacon instead of staying hidden, so a player
+           who can SEE the beam is also told what it is. */
         var pp = playerPos();
         var near = dist2(pp.x, pp.z, dadGroup.position.x, dadGroup.position.z) <= DAD_CONFIG.TALK_RANGE;
-        if (promptEl) promptEl.style.display = near && S.danceT <= 0 ? 'block' : 'none';
+        var approach = dist2(pp.x, pp.z, dadGroup.position.x, dadGroup.position.z) <= DAD_CONFIG.APPROACH_RANGE;
+        if (S.danceT > 0) setPrompt('');
+        else if (near) setPrompt('💬 Talk to DAD — press E / tap USE');
+        else if (approach) setPrompt('🚚 DAD is here — follow the orange beam!');
+        else setPrompt('');
         if (near && S.danceT <= 0 && st && st.interact) { st.interact = false; talk(); }
         if (S.parkedT <= 0 && S.danceT <= 0) startLeaving();
       } else if (S.phase === 'leaving') {
@@ -742,6 +911,19 @@ export function init(ctx) {
           S.waitLeft = DAD_CONFIG.VISIT_EVERY;
           persist();
         }
+      }
+      if (S.phase === 'idle') setPrompt('');
+
+      /* JC-P4-04 beacon pulse: the top octahedron bobs + breathes so
+         the beam reads as a live marker, not a static pole. */
+      if (beaconGroup.visible) {
+        var pulse = Math.sin(S.age * 4);
+        var bTop = beaconGroup.userData.top;
+        if (bTop) { bTop.position.y = 9.4 + pulse * 0.25; bTop.scale.setScalar(1 + pulse * 0.22); }
+        var bRing = beaconGroup.userData.ring;
+        if (bRing) { var rs = 1 + Math.sin(S.age * 2) * 0.08; bRing.scale.set(rs, rs, 1); }
+        var bBeam = beaconGroup.userData.beam;
+        if (bBeam && bBeam.material) bBeam.material.opacity = 0.5 + Math.sin(S.age * 2.5) * 0.12;
       }
 
       /* --- shooting: FIRE button + P4-01 click-vs-drag classifier (JC-P4-02 rebase).
@@ -809,14 +991,23 @@ export function init(ctx) {
           phase: S.phase, waitLeft: Math.max(0, Math.round(S.waitLeft)),
           paintballs: save.paintballs, coins: save.coins, health: save.health,
           visits: S.visitId, dancing: S.danceT > 0,
-          projectiles: S.projectiles.length, splats: S.splats.length
+          projectiles: S.projectiles.length, splats: S.splats.length,
+          pos: liveTargetPos() /* JC-P4-04: truck pos while arriving,
+                                  DAD pos while parked, null otherwise */
         };
       },
       shoot: fire,
       talk: talk,
+      /* JC-P4-04: live findable position for the phone map marker —
+         the truck while it drives in, DAD while parked, null otherwise.
+         (jerica-game.js overwrites dad.getPosition after init with a
+         version that returns null while arriving; the coordinator
+         should point it at getLivePosition so the marker tracks the
+         drive-in too.) */
+      getLivePosition: function () { return liveTargetPos(); },
       dispose: function () {
         try {
-          if (scene) { scene.remove(dadGroup); scene.remove(truckGroup); }
+          if (scene) { scene.remove(dadGroup); scene.remove(truckGroup); scene.remove(beaconGroup); }
           if (hudEl && hudEl.parentNode) hudEl.parentNode.removeChild(hudEl);
           if (promptEl && promptEl.parentNode) promptEl.parentNode.removeChild(promptEl);
           if (fireBtnEl && fireBtnEl.parentNode) fireBtnEl.parentNode.removeChild(fireBtnEl);

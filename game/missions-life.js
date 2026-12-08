@@ -406,6 +406,17 @@ export function init(ctx) {
   ensureMissionSave(ctx);
   S = { ctx: ctx, snap: null, panel: null, api: null };
   S.snap = snapshot(ctx);
+  /* JC-P4-04 V18 (Pet Friends): seed progress from pets already
+     owned. The poll below only fires on an INCREASE after init, so
+     a save that already owned a pet (returning save, or a pet won
+     before this module's first poll) showed 0/2 forever — and a
+     save that already owned BOTH could never complete at all.
+     Seeding through advance() pays once, exactly like a live win,
+     and advance() skips the mission if it already paid. */
+  try {
+    var ownedNow = (ctx && ctx.save && ctx.save.pets && Array.isArray(ctx.save.pets.owned)) ? ctx.save.pets.owned.length : 0;
+    if (ownedNow > 0) advance(ctx, 'pets-won', ownedNow);
+  } catch (e) { /* seeding is a bonus */ }
   /* M toggles the list; Escape closes it. */
   try {
     if (typeof document !== 'undefined' && document.addEventListener) {

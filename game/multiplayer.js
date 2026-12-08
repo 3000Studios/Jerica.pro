@@ -26,11 +26,51 @@
      ctx.THREE; buildPerson is dynamically imported from
      '/lib/jadon/jadon-characters.js' (absolute path — no import map, no
      bare 'three', CSP-safe like jerica-game.js).
-   - CSP NOTE (V13, JC-P4-03): the live _headers DOES now allow the
-     PeerJS signalling channel — connect-src includes
-     https://0.peerjs.com + wss://0.peerjs.com (verified in the V12
-     base _headers). The vendored PeerJS script itself is same-origin
-     so script-src is fine. This module does NOT change _headers.
+   - CSP NOTE (V18, JC-P4-04 — READ FIRST): the live _headers does NOT
+     allow the PeerJS signalling channel any more. p4-02/p4-03 _headers
+     had `connect-src 'self' https://0.peerjs.com wss://0.peerjs.com`,
+     but the 09e59fc2 re-integration regenerated the CSP from
+     tools/csp.mjs (whose BASE has connect-src 'self' only) and WIPED
+     the PeerJS origins — live header on /game/ verified 2026-12-08:
+     `connect-src 'self'`. PeerJS 1.5.5 builds its signalling socket
+     with a bare `new WebSocket(...)` (no try/catch, no onerror) inside
+     the Peer constructor, so a CSP-blocked socket throws synchronously
+     out of `new Peer()` and NO join can ever start. No JavaScript in
+     this file can relax CSP: the _headers fix MUST land with this
+     patch (coordinator-owned: add the two 0.peerjs.com origins to
+     tools/csp.mjs BASE['connect-src'] and regenerate _headers, then
+     verify the live header). Until then every host/join fails fast
+     with 'server' — which is at least honest and immediate, unlike
+     the old 15 s 'slow' hang.
+   - V18 (JC-P4-04, play-test #8 FAIL 4 — guest join 'slow' twice):
+     the V13 guest-id fix is real and kept, but the join path had
+     three more holes. (1) TIMEOUT INCLUDED THE SIGNALLING OPEN: the
+     guest's 15 s 'slow' timer started at join(), before the Peer
+     signalling socket had even opened — a cold PeerJS cloud handshake
+     (socket + TLS + registration) can eat the whole budget, so the
+     join died before peer.connect was ever attempted. The timer now
+     starts at peer 'open' (new handlers.onReady), with a separate
+     30 s SIGNAL_TIMEOUT_MS budget for the socket to open. (2) HOST
+     SHOWED THE CODE BEFORE REGISTRATION: host() set 'hosting' (and
+     the panel showed the code) the instant `new Peer()` returned,
+     while the id only becomes routable at peer 'open' — a guest
+     joining in that window got 'peer-unavailable' / "No room". The
+     host now sits in a new 'registering' state (code hidden) until
+     peer 'open' confirms the room exists, with a 30 s registration
+     timeout instead of waiting forever. A taken room id is retried
+     once with a fresh code. (3) JOIN TIMEOUT 15 s → 30 s: cold
+     ICE + hello/welcome now gets a full 30 s after signalling is
+     ready, re-armed at DataConnection open. (4) fail() RE-ENTRANCY:
+     fail() used to tear the link down BEFORE setting state 'solo',
+     so a synchronous 'close' from DataConnection.close() (PeerJS
+     emits it whenever the channel is open) re-entered handleClose()
+     while still 'joining' and failed AGAIN with a wrong error that
+     fired first — a welcome timeout reported 'server' instead of
+     'slow', a 'full' room reported 'server'. fail() now sets the
+     terminal state first and closeLink() carries a tearingDown
+     guard, so exactly one 'failed' event fires with the true reason.
+     peerLinkFactory is now exported so the harness can drive the
+     REAL adapter.
    - V13 (JC-P4-03 defect #8): a host whose signalling connection
      fails used to sit in "Waiting for your friend…" forever — the
      peer 'error' in 'hosting' state fell through handleClose() with
@@ -56,8 +96,10 @@ export var PEER_PREFIX = 'jerica-'; // Jadon uses 'jcity-'; Jerica rooms are sep
 export var MAX_PLAYERS = 2; // 2-player only — host + one guest
 export var SEND_EVERY_MS = 66; // ~15 Hz own-state send (Jadon: 20 near / 10 far)
 export var KEYFRAME_MS = 1000; // full 'st' at least once a second (Jadon)
-export var JOIN_TIMEOUT_MS = 15000; // Jadon 'slow'
+export var JOIN_TIMEOUT_MS = 30000; // V18: was 15000 — too short for a cold PeerJS handshake once signalling + ICE are counted (see header note). Budget runs from peer 'open', re-armed at DataConnection open.
+export var SIGNAL_TIMEOUT_MS = 30000; // V18: budget for the Peer signalling socket to open + register, per attempt (host register, guest join, guest rejoin). Fails closed instead of waiting forever.
 export var REJOIN_BACKOFF_MS = [1000, 2000, 4000]; // guest auto-rejoin, max 3 (Jadon)
+export var HOST_CODE_RETRIES = 1; // V18: one fresh-code retry when the room id is already taken while registering
 export var MIN_PACKET_GAP_MS = 15; // inbound rate limit (~66/s max per peer)
 export var WORLD_BOUND = 2000; // |x|,|z| sanity bound for inbound positions
 export var HEIGHT_BOUND = 500; // |y| sanity bound
@@ -229,9 +271,12 @@ export function decodeState(raw) {
 
 /* ---------------- session: protocol + state machine ----------------
    Transport-free: the caller injects linkFactory(role, peerId, handlers)
-   returning { send(obj), close() }. handlers: onOpen, onData, onClose,
+   returning { send(obj), close() }. handlers: onReady (Peer signalling
+   socket open + registered — V18: the join/register timers start HERE,
+   not at link creation), onOpen (DataConnection open), onData, onClose,
    onError. The live adapter (PeerJS, in init()) and the harness adapter
-   both speak this contract. Session states: solo | hosting | joining |
+   both speak this contract. Session states: solo | registering (host,
+   room id not yet confirmed — V18) | hosting | joining |
    connected | reconnecting. Events via opts.onEvent(ev, data):
    status, peer (remote identity), remote (decoded state), left. */
 
@@ -246,8 +291,8 @@ export function createSession(opts) {
 
   var s = {
     state: 'solo', role: null, code: null, nick: null, color: null, look: null,
-    rid: null, peer: null, link: null, joinTimer: null, rejoinTimer: null,
-    rejoinCount: 0, leaving: false, lastRx: 0, dropped: 0, gotBye: false,
+    rid: null, peer: null, link: null, joinTimer: null, signalTimer: null, rejoinTimer: null,
+    rejoinCount: 0, hostAttempts: 0, leaving: false, tearingDown: false, lastRx: 0, dropped: 0, gotBye: false,
     lastHelloFrom: null
   };
 
@@ -258,18 +303,62 @@ export function createSession(opts) {
   }
   function clearTimers() {
     if (s.joinTimer) { try { clearTimeoutFn(s.joinTimer); } catch (e) {} s.joinTimer = null; }
+    if (s.signalTimer) { try { clearTimeoutFn(s.signalTimer); } catch (e) {} s.signalTimer = null; }
     if (s.rejoinTimer) { try { clearTimeoutFn(s.rejoinTimer); } catch (e) {} s.rejoinTimer = null; }
   }
+  /* V18: budget for the signalling socket to open. Fires fail() only
+     while still waiting (registering / joining / reconnecting) — once
+     the peer is open the timer is gone and the join timer owns the
+     remaining budget. kind is the user-visible failure for that wait:
+     'server' (host register), 'slow' (guest join), 'lost' (rejoin). */
+  function armSignalTimer(kind) {
+    if (s.signalTimer) { try { clearTimeoutFn(s.signalTimer); } catch (e) {} s.signalTimer = null; }
+    s.signalTimer = setTimeoutFn(function () {
+      s.signalTimer = null;
+      if (s.state === 'registering' || s.state === 'joining' || s.state === 'reconnecting') fail(kind);
+    }, SIGNAL_TIMEOUT_MS);
+  }
+  /* V18: (re)arm the join timer — the budget for the DataConnection to
+     open AND the hello/welcome handshake to complete, counted from
+     signalling-ready (onReady) or DataConnection-open (onOpen). */
+  function armJoinTimer() {
+    if (s.joinTimer) { try { clearTimeoutFn(s.joinTimer); } catch (e) {} s.joinTimer = null; }
+    s.joinTimer = setTimeoutFn(function () {
+      s.joinTimer = null;
+      if (s.state === 'joining') fail('slow');
+      else if (s.state === 'reconnecting') fail('lost');
+    }, JOIN_TIMEOUT_MS);
+  }
   function fail(kind, detail) {
-    closeLink();
+    /* V18: set the terminal state FIRST, then tear down the link.
+       closeLink() can synchronously emit 'close' (PeerJS 1.5.5
+       DataConnection.close() emits 'close' whenever the channel is
+       open), and the old order let that re-enter handleClose() while
+       the state was still 'joining' — which failed AGAIN with a
+       different (wrong) error that fired first and masked the real
+       one: a welcome timeout reported 'server' instead of 'slow',
+       a 'full' room reported 'server'. With the state set first the
+       re-entrant event sees 'solo' and no-ops, and exactly one
+       'failed' event fires. */
+    var msg = MESSAGES[kind] || MESSAGES.generic;
     s.peer = null;
-    setState('solo', { error: kind, message: MESSAGES[kind] || MESSAGES.generic });
-    emit('failed', { error: kind, message: MESSAGES[kind] || MESSAGES.generic, detail: detail || null });
+    setState('solo', { error: kind, message: msg });
+    closeLink();
+    emit('failed', { error: kind, message: msg, detail: detail || null });
   }
   function closeLink() {
     clearTimers();
     var l = s.link; s.link = null;
-    if (l) { try { l.close(); } catch (e) {} }
+    if (l) {
+      /* V18: teardown guard — a synchronous 'close'/'error' from
+         closing the link must not re-enter handleClose()/onError()
+         while the caller (fail, or the unavailable-id retry) is
+         mid-teardown. Set false again right after; l.close() is
+         synchronous in the PeerJS adapter. */
+      s.tearingDown = true;
+      try { l.close(); } catch (e) {}
+      s.tearingDown = false;
+    }
   }
   function helloMsg() {
     return { t: 'hello', nick: s.nick, col: s.color, o: sanitizeLook(s.look), rid: s.rid };
@@ -334,7 +423,7 @@ export function createSession(opts) {
   }
 
   function handleClose() {
-    if (s.leaving || s.gotBye) return; // clean leave — nothing to rebuild
+    if (s.leaving || s.gotBye || s.tearingDown) return; // clean leave — nothing to rebuild
     if (s.state === 'connected' && s.role === 'guest' && s.rejoinCount < REJOIN_BACKOFF_MS.length) {
       var delay = REJOIN_BACKOFF_MS[s.rejoinCount];
       s.rejoinCount++;
@@ -344,7 +433,11 @@ export function createSession(opts) {
         if (s.leaving || s.state === 'solo') return;
         try {
           s.link = linkFactory('guest', PEER_PREFIX + s.code, makeHandlers());
-        } catch (e) { fail('server'); }
+        } catch (e) { fail('server'); return; }
+        /* V18: the rejoin's signalling open gets its own budget — a
+           rejoin that never opens used to sit in 'reconnecting'
+           forever. onReady arms the join timer from there. */
+        armSignalTimer('lost');
       }, delay);
       return;
     }
@@ -356,6 +449,11 @@ export function createSession(opts) {
     }
     if (s.state === 'joining') { fail('server'); return; }
     if (s.state === 'reconnecting') { fail('lost'); return; }
+    /* V18: a host still registering has no connection to lose — a close
+       here means the signalling channel died (or the peer id was
+       taken). Fail to solo instead of waiting forever for a friend
+       who can never arrive. */
+    if (s.state === 'registering') { fail('server'); return; }
     /* V13: a host with no peer yet has no connection to lose — a close
        here means the signalling channel died (or the peer id was
        taken). Fail to solo instead of waiting forever for a friend
@@ -365,20 +463,69 @@ export function createSession(opts) {
 
   function makeHandlers() {
     return {
+      /* V18: the Peer signalling socket is open and the id is
+         registered with the cloud. For the host this is the moment
+         the room actually exists (code becomes shareable); for the
+         guest this is when the join budget starts and peer.connect
+         is issued by the adapter. */
+      onReady: function () {
+        if (s.role === 'host') {
+          if (s.state === 'registering') {
+            if (s.signalTimer) { try { clearTimeoutFn(s.signalTimer); } catch (e) {} s.signalTimer = null; }
+            setState('hosting');
+          }
+          return;
+        }
+        if (s.state === 'joining' || s.state === 'reconnecting') {
+          if (s.signalTimer) { try { clearTimeoutFn(s.signalTimer); } catch (e) {} s.signalTimer = null; }
+          armJoinTimer();
+        }
+      },
       onOpen: function () {
         if (s.role === 'guest') {
           clearTimers();
           try { if (s.link) s.link.send(helloMsg()); } catch (e) {}
-          s.joinTimer = setTimeoutFn(function () { s.joinTimer = null; fail('slow'); }, JOIN_TIMEOUT_MS);
+          /* V18: re-arm from DataConnection open — the welcome wait
+             gets the full JOIN_TIMEOUT_MS, and the fire-time state
+             check means a late timer can never kill a live room. */
+          armJoinTimer();
         }
       },
       onData: handleData,
       onClose: handleClose,
       onError: function (err) {
-        if (s.state === 'joining') fail(err && err.type === 'peer-unavailable' ? 'noroom' : 'server');
+        if (s.tearingDown) return; // mid-teardown — the failure is already being reported
+        var t = err && err.type;
+        if (s.state === 'registering') {
+          /* V18: room id taken while registering — one retry with a
+             fresh code. Any other error (or a second collision)
+             fails cleanly to solo. */
+          if (t === 'unavailable-id' && s.role === 'host' && s.hostAttempts < HOST_CODE_RETRIES) {
+            s.hostAttempts++;
+            closeLink();
+            s.code = makeCode();
+            if (beginHostLink()) { setState('registering'); armSignalTimer('server'); }
+            return;
+          }
+          fail('server');
+          return;
+        }
+        if (s.state === 'joining') fail(t === 'peer-unavailable' ? 'noroom' : 'server');
         else if (s.state === 'connected' || s.state === 'hosting') handleClose();
+        else if (s.state === 'reconnecting') fail('lost');
       }
     };
+  }
+
+  /* V18: (re)create the host link for the current code. Factored out
+     of host() so the unavailable-id retry can run it again with a
+     fresh code. Returns false after failing to solo. */
+  function beginHostLink() {
+    try {
+      s.link = linkFactory('host', PEER_PREFIX + s.code, makeHandlers());
+    } catch (e) { fail('server'); return false; }
+    if (!s.link) { fail('server'); return false; }
+    return true;
   }
 
   var api = {
@@ -392,12 +539,16 @@ export function createSession(opts) {
       if (!validNick(nick)) { emit('failed', { error: 'badnick', message: MESSAGES.badnick }); return false; }
       if (!validColor(color)) color = COLORS[0];
       s.role = 'host'; s.nick = nick; s.color = color; s.look = sanitizeLook(look);
-      s.code = makeCode(); s.rid = makeRid(); s.leaving = false; s.gotBye = false; s.rejoinCount = 0;
-      try {
-        s.link = linkFactory('host', PEER_PREFIX + s.code, makeHandlers());
-      } catch (e) { fail('server'); return false; }
-      if (!s.link) { fail('server'); return false; }
-      setState('hosting');
+      s.code = makeCode(); s.rid = makeRid(); s.leaving = false; s.gotBye = false; s.rejoinCount = 0; s.hostAttempts = 0;
+      if (!beginHostLink()) return false;
+      /* V18: the room does NOT exist yet — the id only becomes
+         routable when the Peer 'open' fires (onReady → 'hosting').
+         Until then the panel shows 'registering' and hides the code,
+         so nobody can join (and fail) against an unregistered id.
+         A peer that never opens fails via the signal timer instead
+         of sitting in "Waiting for your friend…" forever. */
+      setState('registering');
+      armSignalTimer('server');
       return true;
     },
     join: function (code, nick, color, look) {
@@ -412,14 +563,19 @@ export function createSession(opts) {
       } catch (e) { fail('server'); return false; }
       if (!s.link) { fail('server'); return false; }
       setState('joining');
-      s.joinTimer = setTimeoutFn(function () { s.joinTimer = null; if (s.state === 'joining') fail('slow'); }, JOIN_TIMEOUT_MS);
+      /* V18: the 'slow' budget does NOT start here any more — the
+         Peer signalling socket still has to open first, and a cold
+         cloud handshake can eat the whole 15 s (the play-test #8
+         failure). The signal timer bounds the socket open; onReady
+         arms the 30 s join timer from signalling-ready. */
+      armSignalTimer('slow');
       return true;
     },
     leave: function () {
       s.leaving = true;
       if (s.link && s.state === 'connected') { try { s.link.send({ t: 'bye' }); } catch (e) {} }
       closeLink();
-      s.peer = null; s.role = null; s.code = null; s.leaving = false; s.gotBye = false; s.rejoinCount = 0;
+      s.peer = null; s.role = null; s.code = null; s.leaving = false; s.gotBye = false; s.rejoinCount = 0; s.hostAttempts = 0;
       setState('solo');
       emit('left', { byPeer: false });
       return true;
@@ -495,7 +651,9 @@ function loadPeerJS() {
 /* PeerJS link adapter for the uniform contract createSession expects.
    Host side: the FIRST connection becomes the peer; any extra connection
    while one is live gets {t:'full'} and is closed (2-player max). */
-function peerLinkFactory(PeerCtor) {
+/* Exported (V18) so the harness can drive the REAL adapter against a
+   fake PeerJS transport instead of a copy of it. */
+export function peerLinkFactory(PeerCtor) {
   var peer = null;
   var conn = null;
   return function (role, peerId, handlers) {
@@ -525,8 +683,24 @@ function peerLinkFactory(PeerCtor) {
       throw e;
     }
     peer.on('error', function (err) { handlers.onError(err); });
+    /* V18: ONE 'open' handler for both roles. Peer 'open' means the
+       signalling socket is up and this id is registered with the
+       cloud — the session's onReady gates on exactly this: the host
+       only becomes 'hosting' (code shown) now, and the guest only
+       starts its join budget now and only then issues peer.connect.
+       Previously the host showed its code the instant `new Peer()`
+       returned (pre-registration), and the guest's 15 s timer ran
+       from join() while the socket was still opening. */
+    peer.on('open', function () {
+      if (handlers.onReady) { try { handlers.onReady(); } catch (e) {} }
+      if (role === 'guest') {
+        try {
+          conn = peer.connect(peerId, { reliable: true, serialization: 'json' });
+          wireConn(conn, handlers);
+        } catch (e) { handlers.onError(e); }
+      }
+    });
     if (role === 'host') {
-      peer.on('open', function () { /* waiting for the guest — no event needed */ });
       peer.on('connection', function (c) {
         if (conn && conn.open) {
           try { c.on('open', function () { try { c.send({ t: 'full' }); } catch (e) {} try { c.close(); } catch (e) {} }); } catch (e) {}
@@ -535,13 +709,6 @@ function peerLinkFactory(PeerCtor) {
         conn = c;
         wireConn(c, handlers);
         handlers.onOpen();
-      });
-    } else {
-      peer.on('open', function () {
-        try {
-          conn = peer.connect(peerId, { reliable: true, serialization: 'json' });
-          wireConn(conn, handlers);
-        } catch (e) { handlers.onError(e); }
       });
     }
     return link;
@@ -565,6 +732,7 @@ function setStatusText() {
   if (!_statusEl) return;
   var map = {
     solo: 'Playing solo. Host a game to get a friend code, or join a friend with theirs.',
+    registering: 'Setting up your room… one moment.',
     hosting: 'Waiting for your friend… share this code with them in person.',
     joining: 'Connecting to your friend…',
     connected: _session && _session.peer ? ('Playing with ' + _session.peer.nick + ' — have fun!') : 'Connected!',

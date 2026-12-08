@@ -57,6 +57,33 @@ body.playing .site-header, body.playing .site-footer, body.playing #start { disp
 #hudBtn { top: 3.4rem; }
 #jerica-phonebtn { top: 6.6rem; }
 #jerica-friendsbtn { top: 9.8rem; }
+/* JC-P4-04 (camera-HUD, play-test #8 partials 7+8):
+   (a) 📱 "covered" — ROOT CAUSE: graphics.js buildHud() puts the GFX
+   pill (#gfxQuality) at `top:6.4rem; right:.75rem`, the SAME slot as
+   #jerica-phonebtn (`top:6.6rem`, 105.6px). Both are z-index 30 inside
+   #app, and the GFX wrap is appended after the phone button, so it
+   paints on top and its pointer-events:auto wrap eats every 📱 tap.
+   FIX: the GFX pill gets its own rail slot, 13.0rem, below 👥 (9.8rem,
+   ends ~193px). The `!important` beats the inline top:6.4rem; the
+   same value is the graphics.js one-liner in NOTES.md — if the
+   coordinator changes one, change both.
+   (b) Sign-wall occlusion — the right rail sits over the 3D world, so
+   against the cafe's big white sign wall the dark translucent buttons
+   wash out. The rail buttons get a near-solid background + shadow, and
+   the GFX group becomes a solid pill, so all four stay readable over
+   any wall colour. The 3D wall itself is untouched.
+   (c) WEB/FIRE — ROOT CAUSE: the top-left pills column
+   (objective 2 lines + where + #cafe-compass + #jerica-coins + #dadHud)
+   grows to ~y 222 at desktop widths, and #webBtn sits at top:190px,
+   so the coins/DAD pills cover the top ~32px of the 64px WEB circle —
+   its centred label sits in the covered band ("WEB label partly hidden
+   behind pills"). FIX: WEB → top:340px, FIRE → top:420px, clear of the
+   column (~222px worst case) and of every toast (top 72px, ≤ ~3 lines).
+   Same values are the webs.js / dad.js one-liners in NOTES.md. */
+#gfxQuality { top: 13rem !important; background: rgba(8, 11, 22, .88); border: 2px solid #00f5ff; border-radius: 999px; padding: .2rem .5rem; box-shadow: 0 1px 8px rgba(0, 0, 0, .65); }
+.hudbtn { background: rgba(8, 11, 22, .88); box-shadow: 0 1px 8px rgba(0, 0, 0, .65); }
+#webBtn { top: 340px !important; }
+#dadFireBtn { top: 420px !important; }
 #hint span { background: rgba(8, 11, 22, .6); color: #dfe9ff; border-radius: 999px; padding: .3rem .8rem; font-size: .85rem; white-space: nowrap; }
 #hint kbd, .panel kbd { background: #1b2340; border: 1px solid #4a5a8a; border-bottom-width: 2px; border-radius: 4px; padding: 0 .3rem; font: 700 .85em system-ui, sans-serif; }
 
@@ -91,6 +118,10 @@ body.playing .site-header, body.playing .site-footer, body.playing #start { disp
   #jerica-friendsbtn { bottom: 21.8rem; }
   #jerica-phonebtn { bottom: 25.0rem; }
   #hudBtn { bottom: 28.2rem; }
+  /* JC-P4-04: GFX pill continues the rail upward on touch (same 3.2rem
+     pitch). `top:auto !important` beats both the inline top:6.4rem and
+     the desktop `top:13rem !important` above. */
+  #gfxQuality { top: auto !important; bottom: 31.4rem; }
   .objective { max-width: 62vw; font-size: .9rem; }
 }
 

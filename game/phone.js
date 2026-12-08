@@ -451,17 +451,48 @@ function drawMap(canvas) {
     var W = 340, H = 340;
     canvas.width = W; canvas.height = H;
     var data = markerPositions();
-    var half = data.half || 100;
-    var px = function (x) { return ((x + half) / (half * 2)) * (W - 24) + 12; };
-    var pz = function (z) { return ((z + half) / (half * 2)) * (H - 24) + 12; };
+    /* JC-P4-04 V18: fit the projection to the MARKERS, not to the
+       whole 1000 m world. The old code mapped WORLD.half = 500
+       across the 340 px canvas, so the entire inhabited downtown
+       (plaza/café/tower/apartment/climb, all within ~60 m) landed
+       in an ~19 px patch — and the pet homes, which the district
+       bug had also dragged to downtown fallbacks, piled into the
+       same blob with every label printed on top of the next. Now
+       the view fits the marker bounds (+30 m pad, min 120 m span)
+       and the labels are de-collided (below), so markers spread
+       across the canvas at their true positions. North stays up. */
+    var pts = data.marks.map(function (mk) { return { x: mk.x, z: mk.z }; });
+    var Gp = (_ctx && _ctx.G) || null;
+    if (Gp && Gp.player) pts.push({ x: Gp.player.x, z: Gp.player.z });
+    var minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    pts.forEach(function (p) {
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.z < minZ) minZ = p.z;
+      if (p.z > maxZ) maxZ = p.z;
+    });
+    if (!pts.length) { minX = -100; maxX = 100; minZ = -100; maxZ = 100; }
+    var PAD = 30, MIN_SPAN = 120;
+    var spanX = Math.max(MIN_SPAN, (maxX - minX) + PAD * 2);
+    var spanZ = Math.max(MIN_SPAN, (maxZ - minZ) + PAD * 2);
+    var scale = Math.min((W - 24) / spanX, (H - 24) / spanZ);
+    var cX = (minX + maxX) / 2, cZ = (minZ + maxZ) / 2;
+    var ox = cX - spanX / 2, oz = cZ - spanZ / 2;
+    var px = function (x) { return 12 + (x - ox) * scale; };
+    var pz = function (z) { return 12 + (z - oz) * scale; };
     ctx2d.fillStyle = '#0a0a1a';
     ctx2d.fillRect(0, 0, W, H);
-    /* street grid */
+    /* street grid — every 40 m across the fitted view, not a fixed
+       -80..80 band (which covered only the central ~50 px at
+       whole-world scale and left the rest of the map blank). */
     ctx2d.strokeStyle = '#23234a';
     ctx2d.lineWidth = 1;
-    for (var g = -80; g <= 80; g += 40) {
-      ctx2d.beginPath(); ctx2d.moveTo(px(g), 0); ctx2d.lineTo(px(g), H); ctx2d.stroke();
-      ctx2d.beginPath(); ctx2d.moveTo(0, pz(g)); ctx2d.lineTo(W, pz(g)); ctx2d.stroke();
+    var gx, gz;
+    for (gx = Math.floor(ox / 40) * 40; gx <= ox + spanX; gx += 40) {
+      ctx2d.beginPath(); ctx2d.moveTo(px(gx), 0); ctx2d.lineTo(px(gx), H); ctx2d.stroke();
+    }
+    for (gz = Math.floor(oz / 40) * 40; gz <= oz + spanZ; gz += 40) {
+      ctx2d.beginPath(); ctx2d.moveTo(0, pz(gz)); ctx2d.lineTo(W, pz(gz)); ctx2d.stroke();
     }
     /* plaza square around spawn */
     ctx2d.fillStyle = '#1c1c3c';
@@ -472,7 +503,7 @@ function drawMap(canvas) {
     var c = (_ctx && _ctx.WORLD && _ctx.WORLD.cafe) || { minX: 12, maxX: 28, minZ: 14, maxZ: 26 };
     ctx2d.fillStyle = '#ff7fd4';
     ctx2d.fillRect(px(c.minX), pz(c.minZ), px(c.maxX) - px(c.minX), pz(c.maxZ) - pz(c.minZ));
-    /* markers */
+    /* marker dots */
     data.marks.forEach(function (mk) {
       ctx2d.fillStyle = mk.color;
       ctx2d.beginPath();
@@ -481,9 +512,6 @@ function drawMap(canvas) {
       ctx2d.strokeStyle = '#0a0a1a';
       ctx2d.lineWidth = 2;
       ctx2d.stroke();
-      ctx2d.fillStyle = '#f4f8ff';
-      ctx2d.font = '11px system-ui, sans-serif';
-      ctx2d.fillText(mk.label, px(mk.x) + 9, pz(mk.z) + 4);
     });
     /* Jerica — live player dot */
     var G = (_ctx && _ctx.G) || null;
@@ -496,10 +524,47 @@ function drawMap(canvas) {
       ctx2d.beginPath();
       ctx2d.arc(px(G.player.x), pz(G.player.z), 3, 0, Math.PI * 2);
       ctx2d.fill();
-      ctx2d.fillStyle = '#f4f8ff';
-      ctx2d.font = 'bold 11px system-ui, sans-serif';
-      ctx2d.fillText('YOU', px(G.player.x) + 9, pz(G.player.z) - 6);
     }
+    /* labels — greedy vertical de-collision with leader lines.
+       The old code printed every label at (dot + 9, dot + 4), so
+       downtown labels stacked into one unreadable blob. Now all
+       labels (markers + YOU) share one layout pass: sorted by
+       screen y, each forced ≥13 px below the previous, flipped to
+       the left of its dot when it would run off the right edge,
+       and joined to its dot by a leader line. */
+    var labels = data.marks.map(function (mk) {
+      return { sx: px(mk.x), sy: pz(mk.z), text: mk.label, bold: false, y: pz(mk.z) + 4, x: 0, w: 0, left: false };
+    });
+    if (G && G.player) {
+      labels.push({ sx: px(G.player.x), sy: pz(G.player.z), text: 'YOU', bold: true, y: pz(G.player.z) - 6, x: 0, w: 0, left: false });
+    }
+    labels.forEach(function (lb) {
+      ctx2d.font = (lb.bold ? 'bold ' : '') + '11px system-ui, sans-serif';
+      try { lb.w = ctx2d.measureText(lb.text).width || lb.text.length * 6; }
+      catch (e) { lb.w = lb.text.length * 6; }
+    });
+    labels.sort(function (a, b) { return a.y - b.y; });
+    var prevBottom = -Infinity;
+    labels.forEach(function (lb) {
+      if (lb.y < prevBottom + 13) lb.y = prevBottom + 13;
+      if (lb.y > H - 4) lb.y = H - 4;
+      prevBottom = lb.y;
+      var lx = lb.sx + 9;
+      if (lx + lb.w > W - 4) { lb.left = true; lx = lb.sx - 9 - lb.w; }
+      if (lx < 4) lx = 4;
+      lb.x = lx;
+    });
+    labels.forEach(function (lb) {
+      ctx2d.strokeStyle = '#5a6a9a';
+      ctx2d.lineWidth = 1;
+      ctx2d.beginPath();
+      ctx2d.moveTo(lb.sx, lb.sy);
+      ctx2d.lineTo(lb.left ? lb.x + lb.w + 3 : lb.x - 3, lb.y - 3);
+      ctx2d.stroke();
+      ctx2d.fillStyle = '#f4f8ff';
+      ctx2d.font = (lb.bold ? 'bold ' : '') + '11px system-ui, sans-serif';
+      ctx2d.fillText(lb.text, lb.x, lb.y);
+    });
     /* north arrow */
     ctx2d.fillStyle = '#aab3d6';
     ctx2d.font = '11px system-ui, sans-serif';
@@ -618,7 +683,29 @@ function renderMapTab() {
   else lines.push('Sky Climb Course marker appears once climb.js publishes its location.');
   if (hasDad) lines.push('<b class="lg-dad">●</b> DAD — live position');
   else lines.push('DAD has no fixed spot — he drives in every 5 minutes.');
-  if (hasPets) lines.push('<b style="color:#ff9e2b">●</b> Kitten (Dreamland Park) &nbsp; <b style="color:#2bff88">●</b> Parrot (Animal Paradise) — walk up to win');
+  if (hasPets) {
+    lines.push('<b style="color:#ff9e2b">●</b> Kitten (Dreamland Park) &nbsp; <b style="color:#2bff88">●</b> Parrot (Animal Paradise) — walk up to win');
+    /* JC-P4-04 V18: show owned pets + Pet Friends progress in the
+       legend itself. The Items tab never listed pets (it renders
+       save.inventory only; pets live in save.pets) and the phone
+       has no missions tab, so before this change the player had no
+       in-phone way to see pet ownership or the Pet Friends mission
+       at all — only the story-mission banner. */
+    try {
+      var pm = modules();
+      var owned = [];
+      var petLocs = (pm.pets && typeof pm.pets.getPetLocations === 'function') ? pm.pets.getPetLocations() : [];
+      petLocs.forEach(function (p) { if (p && p.owned) owned.push(p.emoji + ' ' + p.name); });
+      if (owned.length) lines.push('Your pets: ' + owned.join(', ') + ' ✅');
+      else lines.push('Your pets: none yet — follow the orange / green beacons.');
+      var ml = pm.missionsLife;
+      if (ml && typeof ml.progress === 'function') {
+        var pp = ml.progress('life-pet-friends') || { count: 0 };
+        var done = (ml.completed && ml.completed('life-pet-friends')) ? ' ✅ PAID!' : '';
+        lines.push('Mission: Pet Friends ' + Math.min(pp.count || 0, 2) + '/2 — win BOTH pets (+🪙60)' + done);
+      }
+    } catch (e) { /* legend extras are a bonus */ }
+  }
   legend.innerHTML = lines.join('<br>');
   _content.appendChild(legend);
 }
@@ -655,6 +742,31 @@ function renderInventoryTab() {
       var row = document.createElement('div');
       row.className = 'ph-row';
       var k = document.createElement('span'); k.textContent = names[id] || String(id);
+      row.appendChild(k);
+      _content.appendChild(row);
+    });
+  }
+  /* JC-P4-04 V18 (pets-map NOTES Appendix, coordinator-applied):
+     list owned pets in the Items tab itself — renderInventoryTab
+     rendered save.inventory only, so pets (save.pets) were invisible
+     here. Names come from the pets module; the active pet is marked. */
+  _content.appendChild(h3('🐾 Your pets'));
+  var ownedPets = (s.pets && Array.isArray(s.pets.owned)) ? s.pets.owned : [];
+  if (!ownedPets.length) {
+    _content.appendChild(note('No pets yet — the kitten waits in Dreamland Park and the parrot in Animal Paradise. Find them on the Map tab.'));
+  } else {
+    var petNames = {};
+    try {
+      var pm2 = modules();
+      if (pm2.pets && typeof pm2.pets.getPetLocations === 'function') {
+        pm2.pets.getPetLocations().forEach(function (p) { petNames[p.id] = p.emoji + ' ' + p.name; });
+      }
+    } catch (e) { /* names are a bonus */ }
+    ownedPets.forEach(function (id) {
+      var row = document.createElement('div');
+      row.className = 'ph-row';
+      var k = document.createElement('span');
+      k.textContent = (petNames[id] || String(id)) + (s.pets.active === id ? ' — following you ✅' : ' — at home');
       row.appendChild(k);
       _content.appendChild(row);
     });

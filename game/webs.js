@@ -29,6 +29,18 @@ var GROUND_Y = 0.02; /* metres: plaza slab top (0.01) / street top (0.025).
    The ground plane the aim ray meets in open ground. The ground meshes
    are NOT in G.solidMeshes (buildDistrict only pushes buildings/cafe),
    so the raycast can never hit them — see shoot(). */
+var SPLAT_FLOOR_Y = 0.07; /* metres: lowest Y a splat disc may sit at.
+   JC-P4-04 (play-test #8 FAIL 1): GROUND_Y sits BELOW the top of
+   most downtown ground — N-S street 0.025, E-W street 0.026, pink
+   dashes 0.03, district asphalt 0.024, floors 0.03 (0.03 is the
+   highest ground plane anywhere in the city). A splat at 0.02 is
+   buried under the street/dashes, so the shot "worked" (projectile
+   flew, splat exists in the scene) but was invisible from the camera
+   — exactly the browser report. 0.07 clears every walkable surface
+   by >= 4 cm. The blob (r 0.12, centred on the splat point) still
+   reaches the ground, so the splat reads as sitting on the surface,
+   not floating. Only ground-level splats are lifted: wall/roof hits
+   keep their own Y via Math.max in arriveWeb(). */
 
 var S = null; /* module state, created by init() */
 
@@ -119,7 +131,11 @@ function orientRope(T3, mesh, a, b) {
 function makeSplat(T3, scene, point, from) {
   var group = new T3.Group();
   var discMat = new T3.MeshBasicMaterial({
-    color: 0x2fa8ff, transparent: true, opacity: 0.92, side: T3.DoubleSide
+    color: 0x2fa8ff, transparent: true, opacity: 0.92, side: T3.DoubleSide,
+    /* JC-P4-04: polygonOffset (dad.js addSplat precedent) so the disc
+       wins the depth test against any near-coplanar ground plane
+       instead of z-fighting with it. */
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
   });
   var disc = new T3.Mesh(new T3.CircleGeometry(0.38, 12), discMat);
   disc.position.set(point.x, point.y, point.z);
@@ -259,11 +275,16 @@ function shoot() {
   if (S.T3 && G.scene) {
     try {
       var blobMat = new S.T3.MeshBasicMaterial({ color: 0x9fdcff });
-      web.blob = new S.T3.Mesh(new S.T3.SphereGeometry(0.13, 8, 6), blobMat);
+      /* JC-P4-04: blob 0.13 -> 0.18 (nearly 2x cross-section) + line
+         0.025 -> 0.035. The flight lasts ~5 frames at 42 m/s, so the
+         old 13 cm dot was effectively invisible to a human watching
+         the screen — part of the play-test #8 "no blue projectile"
+         report. Flight speed is unchanged (gameplay feel). */
+      web.blob = new S.T3.Mesh(new S.T3.SphereGeometry(0.18, 8, 6), blobMat);
       web.blob.position.set(origin.x, origin.y, origin.z);
       web.blob.frustumCulled = false;
       G.scene.add(web.blob);
-      web.line = makeRope(S.T3, G.scene, 0.025, 0xbfe6ff);
+      web.line = makeRope(S.T3, G.scene, 0.035, 0xbfe6ff);
     } catch (e) { web.blob = null; web.line = null; }
   }
   S.webs.push(web);
@@ -281,8 +302,11 @@ function arriveWeb(web) {
       /* JC-P4-03 fix #5: a web that arrives ALWAYS leaves a splat.
          (Before, only raycast hits splatted, so a miss flew to max
          range and vanished.) Clamp the splat to the ground plane so a
-         max-range sky shot can never bury its splat underground. */
-      var splatAt = { x: web.target.x, y: Math.max(web.target.y, GROUND_Y), z: web.target.z };
+         max-range sky shot can never bury its splat underground.
+         JC-P4-04: the clamp floor is SPLAT_FLOOR_Y (0.07), NOT
+         GROUND_Y (0.02) — 0.02 is under the street (0.025) and dash
+         (0.03) tops, which buried every spawn-area splat. */
+      var splatAt = { x: web.target.x, y: Math.max(web.target.y, SPLAT_FLOOR_Y), z: web.target.z };
       var splat = makeSplat(S.T3, G.scene, splatAt, web.from);
       S.splats.push(splat);
       if (S.splats.length > 12) {
@@ -463,7 +487,7 @@ function makeTouchButton() {
        the canvas + touch layer, below the .panel dialogs at z-40 and
        the body-level z-60 dialogs, so the cutscene overlay still
        covers it during cinematics). */
-    b.style.cssText = 'position:absolute;left:14px;top:190px;z-index:30;width:64px;height:64px;' +
+    b.style.cssText = 'position:absolute;left:14px;top:340px;z-index:30;width:64px;height:64px;' +
       'border-radius:50%;border:2px solid rgba(160,220,255,.9);background:rgba(20,60,120,.72);' +
       'color:#dff3ff;font:800 12px/1.1 system-ui,sans-serif;cursor:pointer;' +
       'touch-action:none;user-select:none;-webkit-user-select:none;';

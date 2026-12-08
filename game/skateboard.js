@@ -161,9 +161,9 @@ export function init(ctx) {
        native tFire wheel button (right:8px, bottom:66px, 96px, inside
        #touch), and the bottom-right corner is owned by the 🏠 Decorate
        toggle (body-level, z-60, bottom 12..64px). The touch left
-       column is free at top 270..322px: below the 🕸 WEB button (top
-       190..254px) and, at every harness height, above the stick and
-       the opt-in tFireL (bottom-anchored). The touch test mirrors the
+       column is free at top 270..322px: above the 🕸 WEB button (top
+       340..404px, JC-P4-04) and, at every harness height, above the
+       stick and the opt-in tFireL (bottom-anchored). The touch test mirrors the
        input lib (ontouchstart OR coarse pointer), not pointer:coarse
        alone, so a touch-capable laptop gets the same placement — and
        on touch the desktop-only 🎨 FIRE button is never created, so

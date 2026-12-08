@@ -34,6 +34,24 @@
      - New api.getPetLocations() hook (same shape as climb/dad
        getLocation/getPosition) so phone.js can plot the pets on the
        map — snippet in NOTES.md; the coordinator applies it.
+   V18 FIX (JC-P4-04, play-test #8 FAIL 2 — this file, full rewrite
+   of the home resolution; the V13 homes NEVER took effect live):
+     - The V13 dx/dz values were correct but resolvePetHome() could
+       NEVER apply them: findDistrict() only accepts a DISTRICTS
+       *array* from ctx, but live ctx.districts is the districts
+       module's init() return value { group, meshes, colliders } —
+       an object with no district centres at all — and it is only
+       set AFTER pets init anyway (initP400Modules runs after
+       initP306Modules). So every live home fell back to
+       def.base (-60,60) / (60,60), next to downtown — which is why
+       the map showed all markers in one downtown cluster and why
+       no kitten, parrot or beacon was ever seen in Dreamland Park
+       or Animal Paradise. Fixed by importing the static DISTRICTS
+       array directly (same '/game/districts.js?v=17' module the
+       game already loads — no new fetch, no cycle: districts.js
+       imports only three) as the fallback when the ctx lookup
+       finds nothing, and by re-resolving homes live
+       (refreshHomes) until a district-based home is in use.
    The puppy was the start. Two more obtainable pets, same follow +
    persist + dismiss rules as puppy.js:
 
@@ -62,6 +80,14 @@
    game's colliders, boot, entry flow, cafe doorway or HUD.
    ES module, Node-safe: THREE comes from ctx.THREE, every
    document/window access is guarded, init() never throws. */
+
+/* JC-P4-04 V18: the static district list. The live ctx lookup in
+   findDistrict() can never return it (see header) — this import is
+   what makes the V13 homes real. Same specifier jerica-game.js
+   already loads ('/game/districts.js?v=17'), so the browser reuses
+   the cached module; districts.js imports only three, so there is
+   no import cycle with this file. */
+import { DISTRICTS } from '/game/districts.js?v=17';
 
 export var WIN_RADIUS = 2.2;      /* metres from the pet to win it */
 export var FOLLOW_DIST = 2.4;     /* metres behind Jerica while following */
@@ -143,7 +169,13 @@ export function isFollowing(ctx) {
 }
 
 /* District lookup (same convention as shops.js / missions-life.js):
-   Phase A DISTRICTS via ctx.districts, else the V6 base spot. */
+   Phase A DISTRICTS via ctx.districts, else the V6 base spot.
+   JC-P4-04 V18: the ctx branches can NEVER match live — ctx.districts
+   is the districts module's init() return { group, meshes, colliders }
+   (an object, not an array, and with no DISTRICTS property), set only
+   after pets init by initP400Modules. So fall back to the statically
+   imported DISTRICTS array before giving up to the V6 base spot;
+   without this fallback every home silently landed at def.base. */
 export function findDistrict(ctx, id) {
   var list = null;
   try {
@@ -154,6 +186,9 @@ export function findDistrict(ctx, id) {
       else if (ctx.modules && ctx.modules.districts && Array.isArray(ctx.modules.districts.DISTRICTS)) list = ctx.modules.districts.DISTRICTS;
     }
   } catch (e) { /* lookup is a bonus */ }
+  if (!list) {
+    try { if (Array.isArray(DISTRICTS)) list = DISTRICTS; } catch (e) { /* static list is a bonus */ }
+  }
   if (!list) return null;
   for (var i = 0; i < list.length; i++) if (list[i] && list[i].id === id) return list[i];
   return null;
@@ -163,10 +198,32 @@ export function resolvePetHome(ctx, def) {
   if (def.district) {
     var d = findDistrict(ctx, def.district.id);
     if (d && typeof d.cx === 'number' && typeof d.cz === 'number') {
-      return { x: d.cx + (def.district.dx || 0), z: d.cz + (def.district.dz || 0) };
+      return { x: d.cx + (def.district.dx || 0), z: d.cz + (def.district.dz || 0), district: true };
     }
   }
-  return { x: def.base.x, z: def.base.z };
+  return { x: def.base.x, z: def.base.z, district: false };
+}
+
+/* Re-resolve homes live until every pet sits on a district-based
+   home. With the static DISTRICTS import this succeeds at init, so
+   this is belt-and-braces for any future path where the district
+   list arrives late (or a test ctx grows one): it moves the pet
+   group AND its beacon to the true home. No-op once homesOk. */
+function refreshHomes(ctx) {
+  if (!S || S.homesOk) return !!(S && S.homesOk);
+  var ok = true;
+  Object.keys(S.pets).forEach(function (id) {
+    var pet = S.pets[id];
+    var home = resolvePetHome(ctx || S.ctx, pet.def);
+    if (!home.district) { ok = false; return; }
+    if (home.x !== pet.home.x || home.z !== pet.home.z) {
+      pet.home = { x: home.x, z: home.z, y: 0, district: true };
+      try { if (pet.group) pet.group.position.set(home.x, 0, home.z); } catch (e) { /* mesh is a bonus */ }
+      try { if (pet.beacon) pet.beacon.position.set(home.x, 0, home.z); } catch (e) { /* beacon is a bonus */ }
+    }
+  });
+  S.homesOk = ok;
+  return ok;
 }
 
 /* Live pet locations for the phone map (same hook shape as climb's
@@ -185,6 +242,9 @@ export function getPetLocations(ctx) {
     return out;
   }
   var save = ensurePetSave(c);
+  /* JC-P4-04 V18: never report a stale fallback home once the
+     district list is available — re-resolve first. */
+  if (!S.homesOk) refreshHomes(c);
   Object.keys(S.pets).forEach(function (id) {
     var pet = S.pets[id];
     out.push({
@@ -342,7 +402,10 @@ function buildBeacon(T3, def, home) {
   g.add(core);
   var top = new T3.Mesh(
     new T3.OctahedronGeometry(0.55),
-    new T3.MeshStandardMaterial({ color: def.color, emissive: beaconColor, emissiveIntensity: 1.6, roughness: 0.2 })
+    /* JC-P4-04 V18: fog:false like the rest of the beacon — the
+       octahedron is the long-distance signal; with the default
+       fog:true it dimmed out across its own district. */
+    new T3.MeshStandardMaterial({ color: def.color, emissive: beaconColor, emissiveIntensity: 1.6, roughness: 0.2, fog: false })
   );
   top.position.y = BEACON_HEIGHT + 0.4;
   top.castShadow = true;
@@ -485,6 +548,9 @@ export function checkWebHit(ctx, x, y, z) {
 function step(dt, t) {
   if (!S) return;
   var ctx = S.ctx;
+  /* JC-P4-04 V18: keep re-resolving homes until district-based.
+     No-op (one boolean read) once homesOk. */
+  if (!S.homesOk) refreshHomes(ctx);
   var pp = playerPos(ctx);
   var save = ensurePetSave(ctx);
   var active = save ? save.active : null;
@@ -603,7 +669,15 @@ export function init(ctx) {
     } catch (e) { pet.group = null; pet.beacon = null; }
     pets[def.id] = pet;
   });
-  S = { ctx: ctx, pets: pets, api: null };
+  S = { ctx: ctx, pets: pets, api: null, homesOk: false };
+  /* JC-P4-04 V18: homes are district-based iff every pet resolved
+     through a district (never the V6 base fallback). */
+  try {
+    S.homesOk = PET_DEFS.every(function (def) {
+      var p = pets[def.id];
+      return !!(p && p.home && p.home.district);
+    });
+  } catch (e) { S.homesOk = false; }
   /* restore the active pet from the save (owned + active, and the
      puppy is not currently following) */
   try {
@@ -627,10 +701,12 @@ export function init(ctx) {
     checkShot: function (o, d) { return checkShot(ctx, o, d); },
     checkWebHit: function (x, y, z) { return checkWebHit(ctx, x, y, z); },
     getPetLocations: function () { return getPetLocations(ctx); },
-    locations: function () { return getPetLocations(ctx); }
+    locations: function () { return getPetLocations(ctx); },
+    refreshHomes: function () { return refreshHomes(ctx); },
+    homesOk: function () { return !!(S && S.homesOk); }
   };
   S.api = api;
   return api;
 }
 
-export default { init: init, PET_DEFS: PET_DEFS, winPet: winPet, dismiss: dismiss, ensurePetSave: ensurePetSave, getActivePet: getActivePet, getPetLocations: getPetLocations };
+export default { init: init, PET_DEFS: PET_DEFS, winPet: winPet, dismiss: dismiss, ensurePetSave: ensurePetSave, getActivePet: getActivePet, getPetLocations: getPetLocations, refreshHomes: refreshHomes, resolvePetHome: resolvePetHome, findDistrict: findDistrict };

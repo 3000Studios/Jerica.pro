@@ -660,7 +660,7 @@ function buildHud() {
     wrap.id = 'gfxQuality';
     wrap.setAttribute('role', 'group');
     wrap.setAttribute('aria-label', 'Graphics quality');
-    wrap.style.cssText = 'position:absolute;top:6.4rem;right:.75rem;z-index:30;display:flex;gap:.3rem;align-items:center;pointer-events:auto;';
+    wrap.style.cssText = 'position:absolute;top:13rem;right:.75rem;z-index:30;display:flex;gap:.3rem;align-items:center;pointer-events:auto;';
     var label = document.createElement('span');
     label.textContent = 'GFX';
     label.style.cssText = 'color:#f4f8ff;font:800 .72rem system-ui,sans-serif;text-shadow:0 1px 3px #000;opacity:.85;';

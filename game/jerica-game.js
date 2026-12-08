@@ -80,27 +80,27 @@ import * as AudioMod from '/game/audio.js?v=17';
 import * as ApartmentMod from '/game/apartment.js?v=17';
 import * as ShopMod from '/game/shop.js?v=17'; /* JC-P4-02: dialog styles moved to game.css */
 import * as CustomizeMod from '/game/customize.js?v=17'; /* JC-P4-02: dialog styles moved to game.css */
-import * as DadMod from '/game/dad.js?v=17'; /* JC-P4-01 drag-gate + JC-P4-02 timer/countdown/FIRE button; JC-OVERHAUL T3 weapons hook in fire() + T4 health segment (?v=5) */
+import * as DadMod from '/game/dad.js?v=18'; /* JC-P4-01 drag-gate + JC-P4-02 timer/countdown/FIRE button; JC-OVERHAUL T3 weapons hook in fire() + T4 health segment (?v=5) */
 import * as WeaponsMod from '/game/weapons.js?v=17'; /* JC-OVERHAUL T3 (re-integrated): CoD-class paintball weapons + ADS (dad fire() consults ctx.weapons) */
-import * as GraphicsMod from '/game/graphics.js?v=17';
-import * as PhoneMod from '/game/phone.js?v=17'; /* JC-P4-02: dialog styles moved to game.css (?v=3: content differs from live ?v=2); JC-OVERHAUL T1 re-integrated: openSettings() + 🎮 Controls section */
+import * as GraphicsMod from '/game/graphics.js?v=18';
+import * as PhoneMod from '/game/phone.js?v=18'; /* JC-P4-02: dialog styles moved to game.css (?v=3: content differs from live ?v=2); JC-OVERHAUL T1 re-integrated: openSettings() + 🎮 Controls section */
 import * as ControlsMod from '/game/controls.js?v=17'; /* JC-OVERHAUL T1 (re-integrated): touch-controls polish + settings (ctx.controls) */
 import * as AbilitiesMod from '/game/abilities.js?v=17'; /* JC-OVERHAUL T2 (re-integrated): CoD abilities math (crouch/slide) */
-import * as WebsMod from '/game/webs.js?v=17'; /* JC-P4-02 rebase: EDIT 4 pet check + WEB button moved (?v=3: content differs from live ?v=2) */
+import * as WebsMod from '/game/webs.js?v=18'; /* JC-P4-02 rebase: EDIT 4 pet check + WEB button moved (?v=3: content differs from live ?v=2) */
 import * as ClimbMod from '/game/climb.js?v=17';
 import * as PuppyMod from '/game/puppy.js?v=17';
 /* JC-P4-02 Phase B (LIFE): shops, life missions, more pets, tower interior. */
-import * as ShopsMod from '/game/shops.js?v=17';
-import * as MissionsLifeMod from '/game/missions-life.js?v=17';
-import * as PetsMod from '/game/pets.js?v=17';
-import * as TowerMod from '/game/tower.js?v=17';
+import * as ShopsMod from '/game/shops.js?v=18';
+import * as MissionsLifeMod from '/game/missions-life.js?v=18';
+import * as PetsMod from '/game/pets.js?v=18';
+import * as TowerMod from '/game/tower.js?v=18';
 import * as HudMode from '/game/hud-mode.js?v=17';
 /* JC-BUILD T2 (fun systems): missions, Turbo Jeep + race, crystal
    shards, skateboard, Tower Light-Up event. */
-import * as MissionsMod from '/game/missions.js?v=17';
+import * as MissionsMod from '/game/missions.js?v=18';
 import * as JeepMod from '/game/jeep.js?v=17'; /* JC-OVERHAUL T4: vehicle health/damage/repair (?v=2) */
 import * as ShardsMod from '/game/shards.js?v=17';
-import * as SkateboardMod from '/game/skateboard.js?v=17';
+import * as SkateboardMod from '/game/skateboard.js?v=18';
 import * as LightupMod from '/game/lightup.js?v=17';
 /* JC-BUILD T3 (world expansion wave 1): District 2 — Crystal
    Shopping District, District 3 — Starlight Beach. Geometry is built
@@ -124,7 +124,7 @@ import * as PedsMod from '/game/peds.js?v=17';
 import * as TrafficMod from '/game/traffic.js?v=17';
 import * as CarsMod from '/game/cars.js?v=17'; /* JC-P4-02 rebase: Jeep display label renamed (content differs from live ?v=1) */
 /* JC-P4-02 Phase C (2-player friend-code multiplayer, PeerJS P2P). */
-import * as MultiplayerMod from '/game/multiplayer.js?v=17';
+import * as MultiplayerMod from '/game/multiplayer.js?v=18';
 
 /* ---------------- Jerica (rebranded protagonist spec) ---------------- */
 export var JERICA_SPEC = {
@@ -137,7 +137,7 @@ export var JERICA_SPEC = {
 };
 
 export var SAVE_KEY = 'jericas-city-save-v1';
-export var VERSION = 17; /* JC-OVERHAUL RE-INTEGRATION: T1 controls/options + T2 crouch/slide + T3 weapons/ADS + T4 vehicle damage + fall damage merged onto JC-P4-03 (V13 line); whole asset graph bumped to ?v=17 to clear both lines' 13-16 cache pollution; bump with every ?v= change on the game files */
+export var VERSION = 18; /* JC-P4-04 V18 (play-test #8 fixes: webs splat floor, pets homes+map, tower door+ring, multiplayer join+CSP, plaza R2 CSP, DAD beacon, camera raise+clearance+HUD, labels V18, cafe quest, Pippa pill); changed files bumped to ?v=18; bump with every ?v= change on the game files */
 /* ---------------- media slots (JC-P3-04) ----------------
    ONE config the media agent fills in. Empty string = procedural
    canvas texture (the fallback). A filled URL loads as a THREE.Texture
@@ -477,7 +477,7 @@ export function movePlayer(x, z, vx, vz, dt, r, colliders) {
 
 /* Orbit-camera math: desired camera position for a yaw/pitch/distance,
    and clamping that distance against a ray hit. Pure math — testable. */
-export var CAMERA_MIN_Y = 1.0; /* JC-P4-01: no input sequence may ever put the camera below y = 1 */
+export var CAMERA_MIN_Y = 1.6; /* JC-P4-04 (camera-HUD, play-test #8 partial 7): the 1.0 floor let the orbit sit at waist height, looking up at Jerica with the floor filling the frame. 1.6 keeps the lens above the 1.5 m look target even before the CAMERA_MIN_ABOVE_TARGET raise below. */
 
 /* JC-P4-01: spawn-visible café compass (pure logic; step() renders it
    into the objective bar DOM). The default camera faces north, away
@@ -566,13 +566,27 @@ export function cameraDesired(target, yaw, pitch, dist) {
    radius — any minimum above hit-0.4 puts the camera past the wall
    face. When the wall is far, hit-0.4 already exceeds the guard, so
    the guard never costs distance);
+   JC-P4-04 (play-test #8 partial 7): the 0.4 m standoff is SHORTER than
+   the proud sign planes on the walls it clamps against — the cafe signs
+   sit 0.55 m proud of their wall face, the plaza-screen plane 0.03 m
+   proud of its frame — so a camera clamped to hit-0.4 parks BETWEEN a
+   sign plane and its wall, 3 cm from a 12.5 m white slab (cafe south
+   sign) or a 11 m dark screen (tower plaza screen), which then fills
+   the whole frame. The standoff is now CAMERA_WALL_CLEARANCE (0.65 m:
+   clears the proudest 0.55 m plane with margin) whenever the player is
+   far enough from the wall for it to apply; the pressed-against-the-wall
+   case (hit < 0.9 m, where the 0.25 m near-plane guard still rules) is
+   covered by registering the planes themselves in solidMeshes — see
+   NOTES.md, one-liners for the screen + cafe-sign + billboard planes.
    (2) the lerped position is re-clamped every frame, so the lerp path
    can never swing through a wall; (3) `_lastGoodCam` is only updated
    from a position the raycast proves is outside solid geometry. */
 export var CAMERA_MIN_DIST = 0.25; /* absolute closest the orbit camera may sit to the player (near-plane guard) */
+export var CAMERA_WALL_CLEARANCE = 0.65; /* JC-P4-04: standoff kept from a raycast hit face — must exceed the proudest sign plane (cafe signs 0.55 m) so the camera never parks between a plane and its wall. */
+export var CAMERA_MIN_ABOVE_TARGET = 0.9; /* JC-P4-04: the lens never sits below this height above the look target — at min pitch (0.05 rad) and min dist (0.25 m) the old code put the camera at target height, i.e. on the ground behind Jerica. */
 export function clampCameraDist(hitDist) {
   if (hitDist == null || !isFinite(hitDist)) return null;
-  return Math.max(CAMERA_MIN_DIST, hitDist - 0.4);
+  return Math.max(CAMERA_MIN_DIST, hitDist - CAMERA_WALL_CLEARANCE);
 }
 
 /* Full per-frame orbit-camera update. Pure given a raycast callback:
@@ -649,6 +663,15 @@ export function computeCameraPosition(o) {
   /* 4. sanitize + ground floor */
   pos = sanitizeCameraPos(pos, lastGood);
   if (pos.y < CAMERA_MIN_Y) pos.y = CAMERA_MIN_Y;
+  /* 4b. JC-P4-04 (play-test #8 partial 7): keep the lens above the
+     look target. Without this, min pitch (0.05 rad) + a wall-clamped
+     dist (0.25 m) puts the camera at target height — ~1.5 m, close
+     behind Jerica, floor filling the bottom of the frame ("drops to
+     ground level"). The raise is vertical only and runs BEFORE step 5,
+     so a raised position that lands inside an overhang fails
+     validation and falls back to last-good instead of entering it. */
+  var minAbove = target.y + CAMERA_MIN_ABOVE_TARGET;
+  if (pos.y < minAbove) pos.y = minAbove;
   /* 5. validate before recording as last-good: the segment from the
      player to the camera must be clear of solid geometry. An
      in-wall position is never stored, so it can never be reloaded. */
@@ -1417,7 +1440,7 @@ export function buildDistrict() {
       var plazaAnim = plazaScreenAnim();
       var scrMat = withVideo(new THREE.MeshBasicMaterial({ map: plazaAnim.tex, fog: false }), 'plazaScreen', plazaAnim, 'plaza-screen tower south face');
       var scr = new THREE.Mesh(new THREE.PlaneGeometry(11, 5.5), scrMat);
-      scr.position.set(b.x, 4.5, b.z + b.d / 2 + 0.28); scr.name = 'plaza-screen'; group.add(scr);
+      scr.position.set(b.x, 4.5, b.z + b.d / 2 + 0.28); scr.name = 'plaza-screen'; group.add(scr); solidMeshes.push(scr);
     }
     if (b.sign === 'ARCADE') {
       /* billboard on the ARCADE south face (JC-P3-05: it was on the
@@ -1432,7 +1455,7 @@ export function buildDistrict() {
       bbFrame.name = 'billboard-frame'; solidMeshes.push(bbFrame);
       var bbMat = withMedia(new THREE.MeshBasicMaterial({ map: billboardTexture(), fog: false }), 'billboard', null, 'billboard ARCADE south face');
       var bb = new THREE.Mesh(new THREE.PlaneGeometry(9, 4.5), bbMat);
-      bb.position.set(b.x, 4.0, b.z + b.d / 2 + 0.28);
+      bb.position.set(b.x, 4.0, b.z + b.d / 2 + 0.28); solidMeshes.push(bb);
       bb.name = 'billboard'; group.add(bb);
     }
   });
@@ -1455,7 +1478,7 @@ export function buildDistrict() {
     pFrame.name = spec[2] + '-frame'; solidMeshes.push(pFrame);
     var pMat = withMedia(new THREE.MeshBasicMaterial({ map: billboardTexture(), fog: false }), spec[1], null, 'poster ' + spec[2] + ' south face');
     var poster = new THREE.Mesh(new THREE.PlaneGeometry(8, 4), pMat);
-    poster.position.set(pb.x, spec[3], faceZ + 0.28); poster.name = spec[2]; group.add(poster);
+    poster.position.set(pb.x, spec[3], faceZ + 0.28); poster.name = spec[2]; group.add(poster); solidMeshes.push(poster);
   });
 
   buildCafe(group, solidMeshes);
@@ -1465,7 +1488,7 @@ export function buildDistrict() {
   var lampGlass = new THREE.MeshStandardMaterial({ color: '#ffd9f2', emissive: '#ff9ecf', emissiveIntensity: 1.4 });
   [[-9, -12], [9, -12], [-9, 12], [9, 12], [-9, 30], [9, 30]].forEach(function (p) {
     var pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 5, 8), lampMetal);
-    pole.position.set(p[0], 2.5, p[1]); pole.castShadow = true; group.add(pole);
+    pole.position.set(p[0], 2.5, p[1]); pole.castShadow = true; group.add(pole); solidMeshes.push(pole);
     var collar = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.18, 8), trimMat);
     collar.position.set(p[0], 1.2, p[1]); group.add(collar);
     var arm = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.9), lampMetal);
@@ -1660,7 +1683,7 @@ function buildCafe(group, solidMeshes) {
   sign.position.set(c.doorX, 3.1, c.minZ - 0.55);
   sign.rotation.y = Math.PI; /* face north, toward the plaza */
   sign.name = 'cafe-sign-north';
-  group.add(sign);
+  group.add(sign); solidMeshes.push(sign);
   /* JC-P3-03: the door is on the north face, but the spawn approach meets
      the blank west face and the plaza approach meets the blank south face —
      put the name on those faces too, so the building reads as the café
@@ -1670,7 +1693,7 @@ function buildCafe(group, solidMeshes) {
     new THREE.MeshBasicMaterial({ map: signTexture('CRYSTAL CAFE', '#ff5da2'), transparent: true, fog: false }));
   signS.position.set(cx, 3.2, c.maxZ + 0.55);
   signS.name = 'cafe-sign-south';
-  group.add(signS); /* default plane normal faces south (+Z) */
+  group.add(signS); solidMeshes.push(signS); /* default plane normal faces south (+Z) */
   var signW = new THREE.Mesh(new THREE.PlaneGeometry(7, 1.5),
     new THREE.MeshBasicMaterial({ map: signTexture('CRYSTAL CAFE', '#ff5da2'), transparent: true, fog: false }));
   /* JC-P4-01: moved to the NORTH end of the west face (z 15.5, was
@@ -1680,7 +1703,7 @@ function buildCafe(group, solidMeshes) {
   signW.position.set(c.minX - 0.55, 3.1, 15.5);
   signW.rotation.y = -Math.PI / 2; /* face west, toward the spawn approach */
   signW.name = 'cafe-sign-west';
-  group.add(signW);
+  group.add(signW); solidMeshes.push(signW);
   /* JC-P3-05: the door is around the north side — say so on the west
      face, at eye level, so a player arriving from the spawn knows
      where to go without orbiting. */
@@ -1689,7 +1712,7 @@ function buildCafe(group, solidMeshes) {
   signDoor.position.set(c.minX - 0.55, 4.45, 15.5);
   signDoor.rotation.y = -Math.PI / 2;
   signDoor.name = 'cafe-sign-door-hint';
-  group.add(signDoor);
+  group.add(signDoor); solidMeshes.push(signDoor);
   /* JC-P3-04: unmissable marker — the cafe must read from across the
      plaza. JC-P3-05: the beam + floating signs were at the cafe centre
      (20, 20), which sits at a 55–63° bearing from the plaza/spawn
@@ -2434,14 +2457,11 @@ function initP306Modules() {
     ctx.modules.dad = dad;
     /* Live map marker for the phone: DAD's figure position, only while
        he is actually out of the truck (visible). */
+    /* JC-P4-04 V18: point the map marker at the dad module's live
+       accessor (tracks the drive-in too); the old version returned
+       null while the truck was driving in (dad group invisible). */
     try {
-      dad.getPosition = function () {
-        try {
-          var g = G.scene && G.scene.getObjectByName ? G.scene.getObjectByName('dad') : null;
-          if (!g || !g.visible) return null;
-          return { x: g.position.x, z: g.position.z };
-        } catch (e) { return null; }
-      };
+      dad.getPosition = function () { return dad.getLivePosition(); };
     } catch (e) { /* the map marker is a bonus */ }
     if (typeof dad.update === 'function') {
       ctx.registerUpdate(function (dt, t) { dad.update(dt, t); });
@@ -2578,6 +2598,12 @@ function initP400Modules() {
   var dist = safeP3('districts', function () { return DistrictsMod.init(ctx); });
   if (dist) {
     ctx.districts = dist; ctx.modules.districts = dist;
+    /* JC-P4-04 V18: ctx.districts must be the DISTRICTS *array* — the
+       live value was the districts init() return { group, meshes,
+       colliders }, so findDistrict() in pets/shops/missions-life never
+       found a district (all reads are Array.isArray checks).
+       ctx.modules.districts keeps the init object. */
+    ctx.districts = DistrictsMod.DISTRICTS;
     try {
       G.districtColliders = (typeof DistrictsMod.districtColliders === 'function') ? (DistrictsMod.districtColliders() || []) : [];
       G.colliders = G.colliders.concat(G.districtColliders);

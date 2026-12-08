@@ -167,30 +167,60 @@ export function findShopItem(ctx, id) {
   return findGood(id);
 }
 
+/* JC-P4-04 (play-test #8, café quest): a purchase AT the café counter
+   means the player found the café — the counter stands outside the
+   doorway, so the entry trigger (jerica-game.js cafeDoorNear) never
+   fires for a counter-only visit and life-cafe never completed. Mark
+   found on G: saveGame() persists s.foundCafe FROM G.foundCafe, so
+   the save object alone would be overwritten on the next save. The
+   missions-life poll completes 'First Stop: Crystal Café' (+20) on
+   its next frame with its usual toast; its pay-once guard prevents
+   double pay on saves that already found the café. */
+function markCafeFound(ctx) {
+  try {
+    var G = ctx && ctx.G ? ctx.G : null;
+    if (G) G.foundCafe = true;
+    var s = ctx && ctx.save ? ctx.save : null;
+    if (s) s.foundCafe = true;
+    persist(ctx);
+  } catch (e) { /* finding the café is a bonus */ }
+}
+
 /* THE purchase path — always through shop.js purchase() when it is
    loaded, so coins, inventory, persistence and the HUD stay in one
    place. Inline fallback only if the shop module never loaded. */
-export function buyItem(ctx, item) {
+export function buyItem(ctx, item, shopId) {
   if (!item || !item.id || typeof item.price !== 'number') return { ok: false, reason: 'bad-item' };
+  var r = null;
   try {
     var shop = ctx && ctx.modules ? ctx.modules.shop : null;
-    if (shop && typeof shop.purchase === 'function') return shop.purchase(ctx, item);
+    if (shop && typeof shop.purchase === 'function') r = shop.purchase(ctx, item);
   } catch (e) { /* fall through to the inline path */ }
-  var s = ctx && ctx.save ? ctx.save : null;
-  if (!s) return { ok: false, reason: 'no-save' };
-  if (typeof s.coins !== 'number' || isNaN(s.coins) || s.coins < 0) s.coins = 50;
-  if (!Array.isArray(s.inventory)) s.inventory = [];
-  if (s.inventory.indexOf(item.id) !== -1) return { ok: false, reason: 'owned' };
-  if (s.coins < item.price) {
-    say(ctx, 'Need more coins! You have 🪙 ' + s.coins + ' — play more to earn coins.');
-    return { ok: false, reason: 'need-coins' };
+  if (!r) {
+    var s = ctx && ctx.save ? ctx.save : null;
+    if (!s) r = { ok: false, reason: 'no-save' };
+    else {
+      if (typeof s.coins !== 'number' || isNaN(s.coins) || s.coins < 0) s.coins = 50;
+      if (!Array.isArray(s.inventory)) s.inventory = [];
+      if (s.inventory.indexOf(item.id) !== -1) r = { ok: false, reason: 'owned' };
+      else if (s.coins < item.price) {
+        say(ctx, 'Need more coins! You have 🪙 ' + s.coins + ' — play more to earn coins.');
+        r = { ok: false, reason: 'need-coins' };
+      } else {
+        s.coins -= item.price;
+        s.inventory.push(item.id);
+        persist(ctx);
+        play(ctx, 'coin');
+        say(ctx, 'Bought ' + (item.name || item.id) + '! 🪙 ' + s.coins + ' left.');
+        r = { ok: true, reason: 'bought' };
+      }
+    }
   }
-  s.coins -= item.price;
-  s.inventory.push(item.id);
-  persist(ctx);
-  play(ctx, 'coin');
-  say(ctx, 'Bought ' + (item.name || item.id) + '! 🪙 ' + s.coins + ' left.');
-  return { ok: true, reason: 'bought' };
+  /* JC-P4-04: a successful café-counter purchase completes the café
+     quest (see markCafeFound). Failed buys (owned / need-coins /
+     no-save) never mark it — the player can still walk in the door. */
+  if (r && r.ok && shopId === 'cafe') markCafeFound(ctx);
+  return r;
 }
 
 export function getCoins(ctx) {
@@ -356,7 +386,7 @@ function renderPanel() {
     btn.textContent = owned ? 'Owned ✓' : (afford ? 'Buy' : 'Need coins');
     btn.disabled = owned || !afford;
     btn.addEventListener('click', function () {
-      var r = buyItem(S.ctx, item);
+      var r = buyItem(S.ctx, item, shop.id);
       var msg = S.panel.querySelector('.sc-msg');
       if (msg) msg.textContent = r.ok ? ('You bought ' + item.name + '! 🎉') : (r.reason === 'need-coins' ? 'Need more coins! Play more to earn coins. 🪙' : (r.reason === 'owned' ? 'Already owned!' : 'Could not buy that.'));
       renderPanel();
