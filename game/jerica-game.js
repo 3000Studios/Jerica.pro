@@ -77,6 +77,7 @@ import * as DadMod from '/game/dad.js?v=3'; /* JC-P4-01 drag-gate + JC-P4-02 tim
 import * as GraphicsMod from '/game/graphics.js?v=1';
 import * as PhoneMod from '/game/phone.js?v=4'; /* Train 1: openSettings() + 🎮 Controls section (?v=4) */
 import * as ControlsMod from '/game/controls.js?v=1'; /* Train 1: touch-controls polish + settings (ctx.controls) */
+import * as AbilitiesMod from '/game/abilities.js?v=1'; /* Train 2: CoD abilities math (crouch/slide) */
 import * as WebsMod from '/game/webs.js?v=3'; /* JC-P4-02 rebase: EDIT 4 pet check + WEB button moved (?v=3: content differs from live ?v=2) */
 import * as ClimbMod from '/game/climb.js?v=1';
 import * as PuppyMod from '/game/puppy.js?v=1';
@@ -128,7 +129,7 @@ export var JERICA_SPEC = {
 };
 
 export var SAVE_KEY = 'jericas-city-save-v1';
-export var VERSION = 13; /* Train 1: mobile controls polish + Options/settings for controls (controls.js, phone ?v=4), on JC-P4-02 V12; bump with every ?v= change on the game files */
+export var VERSION = 14; /* Train 2: CoD abilities (crouch/slide) in step() + abilities.js, on V13; bump with every ?v= change on the game files */
 
 /* ---------------- media slots (JC-P3-04) ----------------
    ONE config the media agent fills in. Empty string = procedural
@@ -1726,6 +1727,17 @@ export function poseAvatar(pivots, o) {
     if (pivots.spine) pivots.spine.rotation.x = 0.08;
     return;
   }
+  if (o.crouch) { /* T2: crouch / slide pose — deep knee bend, spine pitched */
+    if (pivots.thighL) pivots.thighL.rotation.x = -1.5;
+    if (pivots.thighR) pivots.thighR.rotation.x = -1.1;
+    if (pivots.kneeL) pivots.kneeL.rotation.x = 1.9;
+    if (pivots.kneeR) pivots.kneeR.rotation.x = 1.6;
+    if (pivots.shoulderL) pivots.shoulderL.rotation.x = -0.5;
+    if (pivots.shoulderR) pivots.shoulderR.rotation.x = -0.5;
+    if (pivots.spine) { pivots.spine.rotation.x = 0.38; pivots.spine.rotation.y = 0; }
+    if (pivots.head) pivots.head.rotation.x = -0.25;
+    return;
+  }
   if (pivots.thighL) pivots.thighL.rotation.x = swing;
   if (pivots.thighR) pivots.thighR.rotation.x = -swing;
   if (pivots.kneeL) pivots.kneeL.rotation.x = Math.max(0, -Math.sin(o.phase)) * 0.9 * o.speedNorm;
@@ -2413,9 +2425,27 @@ function step() {
     if (G.hudMode === 'clean') setHudMode('show', true);
   }
 
+  /* JC-OVERHAUL T2: CoD abilities — crouch + slide (math in
+     abilities.js). Slide: a fresh crouch press while sprinting fast on
+     the ground locks velocity along the run direction, decaying over
+     SLIDE_TIME. Crouch: hold (Ctrl/C, touch DOWN, pad B) to move at
+     half speed, low. Pad: A jump / B crouch / L3 sprint latch already
+     arrive via the input lib's standard mapping. */
+  var preSpeed = Math.sqrt(p.vx * p.vx + p.vz * p.vz);
+  if (typeof p.slideT !== 'number') { p.slideT = 0; p.slideDirX = 0; p.slideDirZ = 0; }
+  if (AbilitiesMod.slideShouldStart({ crouchEdge: !!st.crouch, sprint: !!(st.sprint || st.sprintTap), grounded: p.grounded, speed: preSpeed, sliding: p.slideT > 0 })) {
+    p.slideT = AbilitiesMod.SLIDE_TIME;
+    var _sl = preSpeed > 0.01 ? 1 / preSpeed : 0;
+    p.slideDirX = p.vx * _sl; p.slideDirZ = p.vz * _sl;
+  }
+  if (p.slideT > 0) p.slideT = Math.max(0, p.slideT - dt);
+  var sliding = p.slideT > 0;
+  var crouching = !sliding && !!st.crouchHeld && p.grounded && !G.cutsceneLock;
+  p.crouching = crouching; p.sliding = sliding;
+
   /* movement, camera-relative */
   var sprint = st.sprint || st.sprintTap;
-  var speed = sprint ? 8.6 : 4.2;
+  var speed = (sprint ? 8.6 : 4.2) * (crouching ? AbilitiesMod.CROUCH_SPEED_MULT : 1);
   var mx = st.moveX, my = st.moveY;
   var mlen = Math.sqrt(mx * mx + my * my);
   if (mlen > 1) { mx /= mlen; my /= mlen; }
@@ -2426,11 +2456,16 @@ function step() {
   var wx = sy * my - cy * mx;
   var wz = cy * my + sy * mx;
   var tx = wx * speed, tz = wz * speed;
+  if (sliding) { /* T2: during a slide the run direction owns the velocity */
+    var _ss = AbilitiesMod.slideSpeedAt(p.slideT);
+    tx = p.slideDirX * _ss; tz = p.slideDirZ * _ss;
+  }
   var accel = p.grounded ? 26 : 12;
   p.vx += (tx - p.vx) * Math.min(1, accel * dt);
   p.vz += (tz - p.vz) * Math.min(1, accel * dt);
 
-  /* jump + gravity */
+  /* jump + gravity (T2: jumping cancels a slide) */
+  if (st.jump && p.slideT > 0) p.slideT = 0;
   if (st.jump && p.grounded) { p.vy = 8.8; p.grounded = false; }
   p.vy -= 24 * dt;
   var fixed = movePlayer(p.x, p.z, p.vx, p.vz, dt, 0.35, G.colliders);
@@ -2451,10 +2486,10 @@ function step() {
   p.walkPhase += moving * dt * 1.9;
   G.jerica.position.set(p.x, p.y, p.z);
   G.jerica.rotation.y = p.heading;
-  poseAvatar(G.pivots, { phase: p.walkPhase, speedNorm: speedNorm, airborne: !p.grounded, sprint: sprint, t: t });
+  poseAvatar(G.pivots, { phase: p.walkPhase, speedNorm: speedNorm, airborne: !p.grounded, sprint: sprint, t: t, crouch: crouching || sliding });
 
   /* camera: orbit behind Jerica, raycast-clamped out of buildings */
-  _target.x = p.x; _target.y = p.y + 1.5; _target.z = p.z;  var desired = cameraDesired(_target, G.cam.yaw, G.cam.pitch, G.cam.dist);
+  _target.x = p.x; _target.y = p.y + ((crouching || sliding) ? 1.05 : 1.5); _target.z = p.z;  var desired = cameraDesired(_target, G.cam.yaw, G.cam.pitch, G.cam.dist);
   var dir = G.tmpV.set(desired.x - _target.x, desired.y - _target.y, desired.z - _target.z);
   var len = dir.length();
   var dist = G.cam.dist;
