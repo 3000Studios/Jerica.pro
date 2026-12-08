@@ -81,6 +81,7 @@ import * as ApartmentMod from '/game/apartment.js?v=1';
 import * as ShopMod from '/game/shop.js?v=2'; /* JC-P4-02: dialog styles moved to game.css */
 import * as CustomizeMod from '/game/customize.js?v=2'; /* JC-P4-02: dialog styles moved to game.css */
 import * as DadMod from '/game/dad.js?v=4'; /* JC-P4-01 drag-gate + JC-P4-02 timer/countdown/FIRE button (rebase merge); ?v=3 because merged content differs from live ?v=2 */
+import * as WeaponsMod from '/game/weapons.js?v=1'; /* JC-OVERHAUL T3 (re-integrated): CoD-class paintball weapons + ADS (dad fire() consults ctx.weapons) */
 import * as GraphicsMod from '/game/graphics.js?v=1';
 import * as PhoneMod from '/game/phone.js?v=4'; /* JC-P4-02: dialog styles moved to game.css (?v=3: content differs from live ?v=2); JC-OVERHAUL T1 re-integrated: openSettings() + 🎮 Controls section */
 import * as ControlsMod from '/game/controls.js?v=1'; /* JC-OVERHAUL T1 (re-integrated): touch-controls polish + settings (ctx.controls) */
@@ -136,7 +137,7 @@ export var JERICA_SPEC = {
 };
 
 export var SAVE_KEY = 'jericas-city-save-v1';
-export var VERSION = 14; /* JC-OVERHAUL T2 re-integrated (crouch/slide) on JC-P4-03: play-test #7 fixes — HUD buttons visible/clickable, phone X, camera no-clip, café E arbitration, webs ground splat, pets findable, tower enterable, multiplayer join fix, plaza video resume, DAD talk-gated mission, U show/hide; bump with every ?v= change on the game files */
+export var VERSION = 15; /* JC-OVERHAUL T3 re-integrated (weapons + ADS) on T2 + JC-P4-03: play-test #7 fixes — HUD buttons visible/clickable, phone X, camera no-clip, café E arbitration, webs ground splat, pets findable, tower enterable, multiplayer join fix, plaza video resume, DAD talk-gated mission, U show/hide; bump with every ?v= change on the game files */
 /* ---------------- media slots (JC-P3-04) ----------------
    ONE config the media agent fills in. Empty string = procedural
    canvas texture (the fallback). A filled URL loads as a THREE.Texture
@@ -2446,6 +2447,13 @@ function initP306Modules() {
       ctx.registerUpdate(function (dt, t) { dad.update(dt, t); });
     }
   }
+  /* 6b. JC-OVERHAUL T3 weapons — AFTER dad: weapons.js sets ctx.weapons
+     in its own init (dad only consults it at fire time, so the order is
+     not load-critical). Self-registers its update (swap/reload timers +
+     the ADS camera override, which must run after the core positioned
+     the camera — module updates run last in step(), so it wins). */
+  var weapons = safeP3('weapons', function () { return WeaponsMod.init(ctx); });
+  if (weapons) ctx.modules.weapons = weapons;
   /* 7. webs + 8. climb (climb after webs is fine: webs re-resolves
      course anchors on every shot; climb draws the course orbs). */
   var webs = safeP3('webs', function () { return WebsMod.init(ctx); });

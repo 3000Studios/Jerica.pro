@@ -523,7 +523,19 @@ export function init(ctx) {
     /* --- paintballs (Jadon's aim + shoot, adapted) --- */
     function fire() {
       if (S.shotCd > 0) return false;
-      if (save.paintballs <= 0) {
+      /* JC-OVERHAUL T3: weapons module (game/weapons.js) owns the mag
+         bookkeeping when present. tryShot() is consulted ONCE per
+         trigger pull: a null return is a veto (swapping / reloading /
+         empty mag — weapons already gave the feedback), a params
+         object describes a multi-pellet shot off the current mag, and
+         the shared pool is NOT decremented (the mag was). When the
+         module is absent the legacy path below runs byte-for-byte. */
+      var fp = null, hasW = false;
+      try {
+        if (ctx.weapons && typeof ctx.weapons.tryShot === 'function') { hasW = true; fp = ctx.weapons.tryShot(); }
+      } catch (e) { hasW = false; }
+      if (hasW && !fp) return false;
+      if (!hasW && save.paintballs <= 0) {
         if (S.outToastT <= 0) {
           say('Out of paintballs! DAD brings more every 5 minutes. 🎨');
           S.outToastT = 3;
@@ -531,26 +543,59 @@ export function init(ctx) {
         return false;
       }
       if (!G || !G.camera) return false;
-      S.shotCd = DAD_CONFIG.SHOT_COOLDOWN;
-      save.paintballs -= 1;
+      S.shotCd = hasW ? fp.interval : DAD_CONFIG.SHOT_COOLDOWN;
+      if (!hasW) save.paintballs -= 1;
       play('shoot');
       refreshHud();
       var pp = playerPos();
       G.camera.getWorldDirection(tmpDir);
-      var ball = new T.Mesh(
-        new T.SphereGeometry(0.09, 10, 8),
-        new T.MeshBasicMaterial({ color: new T.Color(SPLAT_COLORS[S.splatCount % SPLAT_COLORS.length]) })
-      );
-      ball.position.set(pp.x, (pp.y || 0) + 1.4, pp.z);
-      ball.castShadow = false;
-      if (scene) scene.add(ball);
-      S.projectiles.push({
-        mesh: ball,
-        vel: new T.Vector3(tmpDir.x * DAD_CONFIG.SHOT_SPEED, tmpDir.y * DAD_CONFIG.SHOT_SPEED, tmpDir.z * DAD_CONFIG.SHOT_SPEED),
-        life: 2.5,
-        color: SPLAT_COLORS[S.splatCount % SPLAT_COLORS.length]
-      });
-      S.splatCount += 1;
+      if (hasW) {
+        /* spawn fp.pellets projectiles: the camera direction jittered
+           per pellet inside the weapon's spread cone (orthonormal
+           basis around the aim direction), each carrying its own
+           gravity + splat radius for stepProjectiles/addSplat. */
+        var baseDir = tmpDir.clone();
+        var upRef = Math.abs(baseDir.y) > 0.9 ? new T.Vector3(1, 0, 0) : new T.Vector3(0, 1, 0);
+        var axisA = new T.Vector3().crossVectors(baseDir, upRef).normalize();
+        var axisB = new T.Vector3().crossVectors(axisA, baseDir).normalize();
+        for (var pi = 0; pi < fp.pellets; pi++) {
+          var pdir = baseDir.clone()
+            .addScaledVector(axisA, (Math.random() * 2 - 1) * fp.spread)
+            .addScaledVector(axisB, (Math.random() * 2 - 1) * fp.spread)
+            .normalize();
+          var pball = new T.Mesh(
+            new T.SphereGeometry(0.09, 10, 8),
+            new T.MeshBasicMaterial({ color: new T.Color(SPLAT_COLORS[S.splatCount % SPLAT_COLORS.length]) })
+          );
+          pball.position.set(pp.x, (pp.y || 0) + 1.4, pp.z);
+          pball.castShadow = false;
+          if (scene) scene.add(pball);
+          S.projectiles.push({
+            mesh: pball,
+            vel: new T.Vector3(pdir.x * fp.speed, pdir.y * fp.speed, pdir.z * fp.speed),
+            life: fp.range / fp.speed,
+            color: SPLAT_COLORS[S.splatCount % SPLAT_COLORS.length],
+            grav: fp.gravity,
+            splatR: fp.splatR
+          });
+          S.splatCount += 1;
+        }
+      } else {
+        var ball = new T.Mesh(
+          new T.SphereGeometry(0.09, 10, 8),
+          new T.MeshBasicMaterial({ color: new T.Color(SPLAT_COLORS[S.splatCount % SPLAT_COLORS.length]) })
+        );
+        ball.position.set(pp.x, (pp.y || 0) + 1.4, pp.z);
+        ball.castShadow = false;
+        if (scene) scene.add(ball);
+        S.projectiles.push({
+          mesh: ball,
+          vel: new T.Vector3(tmpDir.x * DAD_CONFIG.SHOT_SPEED, tmpDir.y * DAD_CONFIG.SHOT_SPEED, tmpDir.z * DAD_CONFIG.SHOT_SPEED),
+          life: 2.5,
+          color: SPLAT_COLORS[S.splatCount % SPLAT_COLORS.length]
+        });
+        S.splatCount += 1;
+      }
       /* JC-P4-02 Phase B EDIT 4: a paintball dismisses the ACTIVE kitten/parrot
          too (same rule as the puppy — shoot it and it scampers off). */
       try {
@@ -561,9 +606,9 @@ export function init(ctx) {
       } catch (e) { /* pets optional */ }
       return true;
     }
-    function addSplat(point, normal, color) {
+    function addSplat(point, normal, color, radius) {
       var m = new T.Mesh(
-        new T.CircleGeometry(0.22, 12),
+        new T.CircleGeometry((typeof radius === 'number' && radius > 0) ? radius : 0.22, 12),
         new T.MeshBasicMaterial({ color: new T.Color(color), polygonOffset: true, polygonOffsetFactor: -2, transparent: true, opacity: 0.95 })
       );
       m.position.copy(point).addScaledVector(normal, 0.02);
@@ -585,7 +630,7 @@ export function init(ctx) {
         var pr = S.projectiles[i];
         pr.life -= dt;
         var prev = pr.mesh.position.clone();
-        pr.vel.y -= DAD_CONFIG.SHOT_GRAVITY * dt;
+        pr.vel.y -= (typeof pr.grav === 'number' ? pr.grav : DAD_CONFIG.SHOT_GRAVITY) * dt;
         pr.mesh.position.addScaledVector(pr.vel, dt);
         var hit = null, hitNormal = null;
         var stepLen = pr.vel.length() * dt;
@@ -606,7 +651,7 @@ export function init(ctx) {
           hitNormal = new T.Vector3(0, 1, 0);
         }
         if (hit) {
-          addSplat(hit, hitNormal, pr.color);
+          addSplat(hit, hitNormal, pr.color, pr.splatR);
           if (scene) scene.remove(pr.mesh);
           S.projectiles.splice(i, 1);
         } else if (pr.life <= 0) {
