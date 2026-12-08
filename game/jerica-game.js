@@ -82,7 +82,8 @@ import * as ShopMod from '/game/shop.js?v=2'; /* JC-P4-02: dialog styles moved t
 import * as CustomizeMod from '/game/customize.js?v=2'; /* JC-P4-02: dialog styles moved to game.css */
 import * as DadMod from '/game/dad.js?v=4'; /* JC-P4-01 drag-gate + JC-P4-02 timer/countdown/FIRE button (rebase merge); ?v=3 because merged content differs from live ?v=2 */
 import * as GraphicsMod from '/game/graphics.js?v=1';
-import * as PhoneMod from '/game/phone.js?v=4'; /* JC-P4-02: dialog styles moved to game.css (?v=3: content differs from live ?v=2) */
+import * as PhoneMod from '/game/phone.js?v=4'; /* JC-P4-02: dialog styles moved to game.css (?v=3: content differs from live ?v=2); JC-OVERHAUL T1 re-integrated: openSettings() + 🎮 Controls section */
+import * as ControlsMod from '/game/controls.js?v=1'; /* JC-OVERHAUL T1 (re-integrated): touch-controls polish + settings (ctx.controls) */
 import * as WebsMod from '/game/webs.js?v=4'; /* JC-P4-02 rebase: EDIT 4 pet check + WEB button moved (?v=3: content differs from live ?v=2) */
 import * as ClimbMod from '/game/climb.js?v=1';
 import * as PuppyMod from '/game/puppy.js?v=1';
@@ -135,7 +136,6 @@ export var JERICA_SPEC = {
 
 export var SAVE_KEY = 'jericas-city-save-v1';
 export var VERSION = 13; /* JC-P4-03: play-test #7 fixes — HUD buttons visible/clickable, phone X, camera no-clip, café E arbitration, webs ground splat, pets findable, tower enterable, multiplayer join fix, plaza video resume, DAD talk-gated mission, U show/hide; bump with every ?v= change on the game files */
-
 /* ---------------- media slots (JC-P3-04) ----------------
    ONE config the media agent fills in. Empty string = procedural
    canvas texture (the fallback). A filled URL loads as a THREE.Texture
@@ -1990,6 +1990,9 @@ export function applySaveDefaults(s) {
   s.sfxVolume = Math.min(1, Math.max(0, s.sfxVolume));
   s.musicVolume = Math.min(1, Math.max(0, s.musicVolume));
   if (['show', 'hide', 'clean'].indexOf(s.hudMode) < 0) s.hudMode = 'show';
+  /* Train 1: touch-controls settings — controls.js normalizeControls
+     re-validates the field values at init. */
+  if (!s.controls || typeof s.controls !== 'object') s.controls = { sens: 1, btnScale: 1, btnOpacity: 0.9, layout: true };
   if (typeof s.puppy !== 'boolean') s.puppy = false;
   if (!s.apartment || typeof s.apartment !== 'object') {
     /* same defaults as apartment.js DEFAULT_APARTMENT */
@@ -2241,6 +2244,15 @@ export function boot() {
 
   /* HUD wiring */
   el('hudBtn').addEventListener('click', function () { cycleHud(); });
+  /* Train 1: ⚙ Options button (in .hud--tr) — opens the phone straight
+     at the Settings tab when phone.js offers openSettings(). */
+  var _optionsBtn = el('optionsBtn');
+  if (_optionsBtn) _optionsBtn.addEventListener('click', function () {
+    try {
+      if (PhoneMod && typeof PhoneMod.openSettings === 'function') PhoneMod.openSettings();
+      else if (PhoneMod && typeof PhoneMod.openPhone === 'function') PhoneMod.openPhone();
+    } catch (e) { /* the phone is a bonus — never break boot wiring */ }
+  });
   setHudMode(G.hudMode, true);
   /* Clean-view restore: quick triple-tap anywhere on touch (touch
      pointers only — drags/mouse/fire can never trip it; see hud-mode.js). */
@@ -2499,6 +2511,12 @@ function initP306Modules() {
      quality/music state. */
   safeP3('phone', function () { return PhoneMod.init(ctx); });
   ctx.modules.phone = PhoneMod;
+  /* 10b. JC-OVERHAUL T1 (re-integrated): controls — AFTER phone, so
+     ctx.controls exists for the phone's Settings → 🎮 Controls rows.
+     Applies save.controls to the live input config + touch layer and
+     owns later changes. */
+  var controls = safeP3('controls', function () { return ControlsMod.init(ctx); });
+  if (controls) ctx.modules.controls = controls;
   /* 11. JC-P4-02 Phase B — LIFE: life missions, more pets, tower
      interior. Each init is safeP3-wrapped like the rest, so one
      failing module never takes the game down. Order matters: shops
