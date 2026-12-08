@@ -299,6 +299,19 @@ export function togglePhone() {
   return _open ? closePhone() : openPhone();
 }
 
+/* Train 1: open the phone straight at Settings (the ⚙ Options HUD
+   button lands here). setTab is a no-op until the DOM exists, and
+   openPhone() renders the current tab — so set the tab AFTER opening
+   on a cold start, but BEFORE re-rendering when already open. */
+export function openSettings() {
+  var wasOpen = _open;
+  var ok = openPhone();
+  if (!ok) return false;
+  if (wasOpen) setTab('settings');
+  else { _tab = 'settings'; renderTab(); }
+  return true;
+}
+
 function setTab(id) {
   if (!id || !_content) return;
   try {
@@ -715,6 +728,63 @@ function renderSettingsTab() {
     _content.appendChild(b);
   });
   _content.appendChild(note('Clean view hides everything over the world. Bring the HUD back with U, a quick triple-tap on touch, or Esc.'));
+  /* 🎮 Controls (Train 1) — controls.js publishes ctx.controls
+     {get,set}; settings persist in save.controls. */
+  _content.appendChild(h3('🎮 Controls'));
+  var ctl = (_ctx && _ctx.controls && typeof _ctx.controls.get === 'function' && typeof _ctx.controls.set === 'function') ? _ctx.controls : null;
+  var ctlNow = { sens: 1, btnScale: 1, btnOpacity: 0.9, layout: true };
+  try { if (ctl) ctlNow = ctl.get(); } catch (e) { /* keep defaults for the labels */ }
+  var SENS_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+  var sensBtn = bigBtn('Look sensitivity: ' + ctlNow.sens + '× — tap to change', '', function () {
+    try {
+      var cur = ctl.get().sens;
+      var idx = SENS_STEPS.indexOf(cur);
+      var next = SENS_STEPS[(idx + 1) % SENS_STEPS.length]; /* unknown value -> idx -1 -> 0.5 */
+      ctl.set({ sens: next });
+      toast('Look sensitivity: ' + next + '×');
+    } catch (e) { /* ignore */ }
+    renderTab();
+  });
+  if (!ctl) sensBtn.disabled = true;
+  _content.appendChild(sensBtn);
+  var SCALE_STEPS = [
+    { v: 0.85, label: 'Small' },
+    { v: 1, label: 'Comfy' },
+    { v: 1.2, label: 'Big' }
+  ];
+  var scaleIdx = 1;
+  SCALE_STEPS.forEach(function (st, i) { if (st.v === ctlNow.btnScale) scaleIdx = i; });
+  var scaleBtn = bigBtn('Button size: ' + SCALE_STEPS[scaleIdx].label + ' — tap to change', '', function () {
+    try {
+      var curScale = ctl.get().btnScale;
+      var ci = 1;
+      SCALE_STEPS.forEach(function (st, i) { if (st.v === curScale) ci = i; });
+      var nx = SCALE_STEPS[(ci + 1) % SCALE_STEPS.length];
+      ctl.set({ btnScale: nx.v });
+      toast('Button size: ' + nx.label);
+    } catch (e) { /* ignore */ }
+    renderTab();
+  });
+  if (!ctl) scaleBtn.disabled = true;
+  _content.appendChild(scaleBtn);
+  var OP_STEPS = [1, 0.85, 0.7, 0.5];
+  var opBtn = bigBtn('Button see-through: ' + Math.round(ctlNow.btnOpacity * 100) + '% solid — tap to change', '', function () {
+    try {
+      var curOp = ctl.get().btnOpacity;
+      var oi = OP_STEPS.indexOf(curOp);
+      ctl.set({ btnOpacity: OP_STEPS[(oi + 1) % OP_STEPS.length] }); /* unknown value -> oi -1 -> 100% */
+    } catch (e) { /* ignore */ }
+    renderTab();
+  });
+  if (!ctl) opBtn.disabled = true;
+  _content.appendChild(opBtn);
+  var layoutBtn = bigBtn(ctlNow.layout ? 'Touch buttons: ON — tap to hide the on-screen buttons' : 'Touch buttons: OFF — tap to show the on-screen buttons', '', function () {
+    try { ctl.set({ layout: !ctl.get().layout }); } catch (e) { /* ignore */ }
+    renderTab();
+  });
+  if (!ctl) layoutBtn.disabled = true;
+  _content.appendChild(layoutBtn);
+  if (!ctl) _content.appendChild(note('Controls settings are not loaded yet — controls.js publishes ctx.controls (look sensitivity, button size, see-through and layout).'));
   /* Day cycle (JC-BUILD T1) — graphics.js setDayCycle, persisted in save.graphics. */
   var gfx = (_ctx && _ctx.graphics) || null;
   var dayOn = true;
@@ -895,6 +965,7 @@ export default {
   init: init,
   update: update,
   openPhone: openPhone,
+  openSettings: openSettings,
   closePhone: closePhone,
   togglePhone: togglePhone,
   isOpen: isOpen,
