@@ -59,8 +59,11 @@ function start() {
      Phase A 12 districts + peds + traffic + 4 drivable cars.
      ?v=12 (JC-P4-02 rebase): dialog fix (game.css), DAD timer/countdown/
      FIRE button (dad/phone/webs ?v=3), Phase B LIFE + Phase C multiplayer,
-     CSP peerjs connect-src. */
-  import('/game/jerica-game.js?v=15').catch(showImportError);
+     CSP peerjs connect-src.
+     ?v=13 (JC-P4-03): play-test #7 fixes — HUD buttons, phone X, camera
+     no-clip, café E, webs splat, pets, tower, multiplayer join, plaza
+     video, DAD talk-gated mission, U show/hide. */
+  import('/game/jerica-game.js?v=13').catch(showImportError);
 }
 
 function exitGame() {

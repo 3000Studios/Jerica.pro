@@ -149,18 +149,45 @@ export function init(ctx) {
     }
     rebuildBoard();
 
-    /* equip button (touch + click), webs/climb button pattern */
+    /* equip button (touch + click), webs/climb button pattern.
+       JC-P4-03 (HUD fix, play-test #7 defect #1): this button was
+       body-level `position:fixed; z-index:21` — below the z-40 .game
+       shell, so it was invisible and unclickable. It now lives inside
+       #app (`position:absolute`, same screen spot, z-index 30: above
+       the canvas + touch layer, below the .panel dialogs at z-40 and
+       the body-level z-60 dialogs). Fine pointer keeps the V12 spot
+       (right:14px, bottom:96px). Coarse pointer moves to the left
+       column at top:270px: the V12 spot is covered on touch by the
+       native tFire wheel button (right:8px, bottom:66px, 96px, inside
+       #touch), and the bottom-right corner is owned by the 🏠 Decorate
+       toggle (body-level, z-60, bottom 12..64px). The touch left
+       column is free at top 270..322px: below the 🕸 WEB button (top
+       190..254px) and, at every harness height, above the stick and
+       the opt-in tFireL (bottom-anchored). The touch test mirrors the
+       input lib (ontouchstart OR coarse pointer), not pointer:coarse
+       alone, so a touch-capable laptop gets the same placement — and
+       on touch the desktop-only 🎨 FIRE button is never created, so
+       the top:270px slot it mirrors is free. */
     var btn = null;
     if (hasDom) {
       try {
+        var touch = false;
+        try {
+          touch = typeof window !== 'undefined' &&
+            ((('ontouchstart' in window)) ||
+              (typeof window.matchMedia === 'function' &&
+                window.matchMedia('(pointer: coarse)').matches));
+        } catch (e) { touch = false; }
+        var place = touch ? 'left:14px;top:270px;' : 'right:14px;bottom:96px;';
         btn = document.createElement('button');
         btn.id = 'boardBtn';
         btn.type = 'button';
         btn.textContent = '🛹';
         btn.setAttribute('aria-label', 'Skateboard on or off');
-        btn.style.cssText = 'position:fixed;right:14px;bottom:96px;z-index:21;width:52px;height:52px;border-radius:50%;background:rgba(10,16,34,.82);color:#fff;border:1px solid rgba(255,255,255,.4);font-size:24px;cursor:pointer';
+        btn.style.cssText = 'position:absolute;' + place + 'z-index:30;width:52px;height:52px;border-radius:50%;background:rgba(10,16,34,.82);color:#fff;border:1px solid rgba(255,255,255,.4);font-size:24px;cursor:pointer';
         btn.addEventListener('click', function () { toggle(); });
-        document.body.appendChild(btn);
+        var host = document.getElementById('app') || document.body;
+        if (host) host.appendChild(btn);
       } catch (e) { btn = null; }
     }
     function markBtn() {

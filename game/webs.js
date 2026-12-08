@@ -25,6 +25,10 @@ export var WEB_SPEED = 42;       /* m/s, projectile flight */
 export var SWING_PUMP = 7;       /* m/s^2, forward pump while swinging */
 export var ANCHOR_SNAP = 3.0;    /* metres: hit within this of an anchor snaps to it */
 export var SWING_MIN_HEIGHT = 4; /* metres above Jerica: a plain high hit also anchors */
+var GROUND_Y = 0.02; /* metres: plaza slab top (0.01) / street top (0.025).
+   The ground plane the aim ray meets in open ground. The ground meshes
+   are NOT in G.solidMeshes (buildDistrict only pushes buildings/cafe),
+   so the raycast can never hit them — see shoot(). */
 
 var S = null; /* module state, created by init() */
 
@@ -226,6 +230,22 @@ function shoot() {
       }
     } catch (e) { /* raycast failed — web still flies to max range */ }
   }
+  /* JC-P4-03 fix #5: the ground is NOT a raycast target (buildDistrict
+     never pushes the ground/plaza/street meshes into G.solidMeshes),
+     but the aim ray ALWAYS points down (camera pitch is clamped to
+     0.05–0.55 rad, so dir.y < 0 on every shot). With no mesh hit the
+     web used to fly to max range — up to 22 m UNDER the ground — and
+     arriveWeb() only splatted on a hit, so the common open-ground shot
+     vanished with no splat, no anchor and no feedback: exactly the
+     play-test #7 "F produces no web" report. Land on the ground plane
+     instead: a real, visible landing point a few metres ahead. */
+  if (!hit && dir.y < -0.0001) {
+    var tGround = (GROUND_Y - origin.y) / dir.y;
+    if (tGround > 0 && tGround <= WEB_RANGE) {
+      target = { x: origin.x + dir.x * tGround, y: GROUND_Y, z: origin.z + dir.z * tGround };
+      hit = { point: target, distance: tGround };
+    }
+  }
   /* decide anchor BEFORE the projectile arrives (deterministic) */
   var snap = nearestAnchor(target);
   var anchor = null;
@@ -258,13 +278,16 @@ function arriveWeb(web) {
     try {
       if (web.blob) { G.scene.remove(web.blob); web.blob = null; }
       if (web.line) { G.scene.remove(web.line); web.line = null; }
-      if (web.hit) {
-        var splat = makeSplat(S.T3, G.scene, web.target, web.from);
-        S.splats.push(splat);
-        if (S.splats.length > 12) {
-          var old = S.splats.shift();
-          try { G.scene.remove(old); } catch (e) { /* ignore */ }
-        }
+      /* JC-P4-03 fix #5: a web that arrives ALWAYS leaves a splat.
+         (Before, only raycast hits splatted, so a miss flew to max
+         range and vanished.) Clamp the splat to the ground plane so a
+         max-range sky shot can never bury its splat underground. */
+      var splatAt = { x: web.target.x, y: Math.max(web.target.y, GROUND_Y), z: web.target.z };
+      var splat = makeSplat(S.T3, G.scene, splatAt, web.from);
+      S.splats.push(splat);
+      if (S.splats.length > 12) {
+        var old = S.splats.shift();
+        try { G.scene.remove(old); } catch (e) { /* ignore */ }
       }
     } catch (e) { /* visuals optional */ }
   }
@@ -432,9 +455,15 @@ function makeTouchButton() {
     b.setAttribute('aria-label', 'Shoot a web (F)');
     /* JC-P4-02: left edge, clear of the right-side phone panel (z-60),
        which covered this button whenever a dialog was open (play-test
-       #6: in the DOM, not visible, click "covered"). Stays at z-26 so
-       the z-40 cutscene overlay still covers it during cinematics. */
-    b.style.cssText = 'position:fixed;left:14px;top:190px;z-index:26;width:64px;height:64px;' +
+       #6: in the DOM, not visible, click "covered").
+       JC-P4-03 (HUD fix, play-test #7 defect #1): the button was
+       body-level `position:fixed; z-index:26` — below the z-40 .game
+       shell, so it was invisible and unclickable. It now lives inside
+       #app (`position:absolute`, same screen spot, z-index 30: above
+       the canvas + touch layer, below the .panel dialogs at z-40 and
+       the body-level z-60 dialogs, so the cutscene overlay still
+       covers it during cinematics). */
+    b.style.cssText = 'position:absolute;left:14px;top:190px;z-index:30;width:64px;height:64px;' +
       'border-radius:50%;border:2px solid rgba(160,220,255,.9);background:rgba(20,60,120,.72);' +
       'color:#dff3ff;font:800 12px/1.1 system-ui,sans-serif;cursor:pointer;' +
       'touch-action:none;user-select:none;-webkit-user-select:none;';
@@ -442,7 +471,8 @@ function makeTouchButton() {
       if (ev.preventDefault) ev.preventDefault();
       queueShot();
     });
-    document.body.appendChild(b);
+    var host = document.getElementById('app') || document.body;
+    if (host) host.appendChild(b);
     return b;
   } catch (e) { return null; }
 }

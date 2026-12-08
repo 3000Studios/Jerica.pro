@@ -42,7 +42,12 @@ export var PANEL_ID = 'missionsLifePanel';
      climb-stage    — save.course.checkpoint rises (count = stages)
      pet-won        — save.puppy becomes true (the puppy; pets.js
                       wins count too via recordEvent('pet-won'))
-     dad-talk       — save.dadVisits rises
+     dad-talk       — save.dadTalkedVisit rises (set ONLY by dad.js
+                      talk() on a real E/USE talk, once per visit —
+                      JC-P4-03: the old poll watched save.dadVisits,
+                      which dad.js arrive() bumps the moment the truck
+                      parks, so the mission auto-paid on arrival with
+                      no talk at all — play-test #7 defect #10)
      paintball-shot — save.paintballs falls (count = shots fired)
      district-visit — player stands in a new district/landmark zone
      decorate       — save.apartment.items grows */
@@ -66,6 +71,11 @@ export var LIFE_MISSIONS = [
     id: 'life-puppy-pal', title: 'Puppy Pal', emoji: '🐶',
     text: 'Win the puppy at the top of the Sky Climb Course.',
     goal: { kind: 'pet-won', count: 1 }, reward: 50
+  },
+  {
+    id: 'life-pet-friends', title: 'Pet Friends', emoji: '🐱',
+    text: 'Win BOTH the kitten (Dreamland Park, south lawn by the pond — orange beacon) and the parrot (Animal Paradise, in front of BIRD HOUSE — green beacon).',
+    goal: { kind: 'pets-won', count: 2 }, reward: 60
   },
   {
     id: 'life-dad-chat', title: 'Say Hi to DAD', emoji: '🚚',
@@ -250,7 +260,11 @@ function snapshot(ctx) {
     inventory: inv,
     checkpoint: checkpoint,
     puppy: !!s.puppy,
-    dadVisits: typeof s.dadVisits === 'number' ? s.dadVisits : 0,
+    petsOwned: (s.pets && Array.isArray(s.pets.owned)) ? s.pets.owned.length : 0,
+    /* JC-P4-03: track the TALK, not the visit. save.dadTalkedVisit is
+       -1 until the first real talk and is set to the visit id by
+       dad.js talk() only; save.dadVisits rises on arrival instead. */
+    dadTalked: typeof s.dadTalkedVisit === 'number' ? s.dadTalkedVisit : -1,
     paintballs: typeof s.paintballs === 'number' ? s.paintballs : 10,
     aptItems: aptItems,
     x: G && G.player ? (G.player.x || 0) : 0,
@@ -270,7 +284,11 @@ function poll(ctx) {
   if (now.inventory > prev.inventory) advance(ctx, 'purchase', now.inventory - prev.inventory);
   if (now.checkpoint > prev.checkpoint) advance(ctx, 'climb-stage', now.checkpoint - prev.checkpoint);
   if (now.puppy && !prev.puppy) advance(ctx, 'pet-won', 1);
-  if (now.dadVisits > prev.dadVisits) advance(ctx, 'dad-talk', now.dadVisits - prev.dadVisits);
+  if (now.petsOwned > prev.petsOwned) advance(ctx, 'pets-won', now.petsOwned - prev.petsOwned);
+  /* JC-P4-03: pay ONLY on a real talk (dadTalkedVisit rises in
+     dad.js talk()). The old line watched dadVisits, which rises on
+     arrival — the mission paid before the player ever pressed E. */
+  if (now.dadTalked > prev.dadTalked) advance(ctx, 'dad-talk', now.dadTalked - prev.dadTalked);
   if (now.paintballs < prev.paintballs) advance(ctx, 'paintball-shot', prev.paintballs - now.paintballs);
   if (now.aptItems > prev.aptItems) advance(ctx, 'decorate', now.aptItems - prev.aptItems);
   var zone = zoneAt(ctx, now.x, now.z);

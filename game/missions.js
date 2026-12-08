@@ -391,8 +391,12 @@ export function init(ctx) {
       try {
         promptEl = document.createElement('div');
         promptEl.id = 'missionPrompt';
-        promptEl.style.cssText = 'position:fixed;left:50%;bottom:148px;transform:translateX(-50%);z-index:20;display:none;background:rgba(10,16,34,.88);color:#fff;border:1px solid #ff5da2;border-radius:999px;padding:8px 16px;font:600 15px/1.4 system-ui,sans-serif;pointer-events:none';
-        document.body.appendChild(promptEl);
+        promptEl.style.cssText = 'position:absolute;left:50%;bottom:148px;transform:translateX(-50%);z-index:20;display:none;background:rgba(10,16,34,.88);color:#fff;border:1px solid #ff5da2;border-radius:999px;padding:8px 16px;font:600 15px/1.4 system-ui,sans-serif;pointer-events:none';
+        /* JC-P4-03: prompt lives inside #app — body-level z-20 sat UNDER
+           the opaque z-40 #game shell and never painted (same bug class
+           as the HUD buttons). Inside #app it is above the canvas and
+           below the z-40 help panel. */
+        (document.getElementById('app') || document.body).appendChild(promptEl);
       } catch (e) { promptEl = null; }
     }
 
@@ -550,8 +554,13 @@ export function init(ctx) {
         if (dist(pp.x, pp.z, fx, fz) <= TALK_RANGE) near = k;
       });
       S.nearGiver = near;
+      /* JC-P4-03: hide our prompt when a nearer shop wins E (shops.js
+         arbitration — the shops step runs first each frame, so winsE is
+         current). Otherwise both pills show while E goes to the counter. */
+      var shopWins = false;
+      try { var _sh = ctx && ctx.modules && ctx.modules.shops; if (_sh && _sh.winsE) shopWins = true; } catch (e) { shopWins = false; }
       if (promptEl) {
-        if (near) {
+        if (near && !shopWins) {
           var def0 = ms.active ? missionById(ms.active) : null;
           var offer = !def0 ? offerFor(near) : null;
           promptEl.textContent = (def0 && def0.giver === near)

@@ -219,6 +219,52 @@ export function nearestShop(shops, x, z, range) {
   return best;
 }
 
+/* JC-P4-03: nearest-prompt arbitration (play-test #7 defect #4).
+   The café counter (20, 11.5) sits 3.16 m from Pippa (17, 10.5), so
+   the SHOP_RANGE (3.2 m) and TALK_RANGE (2.8 m) discs overlap in a
+   lens the pink ribbon route walks the player straight into — and
+   missions.js registered before shops.js, so it ate every E press
+   there while talkTo() answered with a "finish your mission first"
+   toast instead of opening the counter. The fix is nearest-wins:
+   the shop takes E only when no mission giver is nearer than the
+   counter AND within talk range; otherwise the edge is left untouched
+   for missions.js. Giver positions come from the live missions
+   module (ctx.modules.missions.givers); the talk range is published
+   on ctx by the hook (ctx.missionTalkRange, see jerica-game.js) with
+   a fallback mirroring missions.js TALK_RANGE. Pure logic,
+   Node-testable. */
+export function missionTalkRange(ctx) {
+  try {
+    if (ctx && typeof ctx.missionTalkRange === 'number') return ctx.missionTalkRange;
+  } catch (e) { /* fall through to the mirror value */ }
+  return 2.8; /* mirrors missions.js TALK_RANGE */
+}
+export function nearestGiverDist(ctx, x, z) {
+  try {
+    var missions = ctx && ctx.modules ? ctx.modules.missions : null;
+    var givers = missions && missions.givers ? missions.givers : null;
+    if (!givers) return Infinity;
+    var best = Infinity;
+    Object.keys(givers).forEach(function (k) {
+      var g = givers[k];
+      if (g && typeof g.x === 'number' && typeof g.z === 'number') {
+        var d = dist2(x, z, g.x, g.z);
+        if (d < best) best = d;
+      }
+    });
+    return best;
+  } catch (e) { return Infinity; }
+}
+/* Does the shop at shopPos win the E press from (x, z)? True when no
+   mission giver is both within talk range and nearer than the shop
+   counter. Ties go to the shop (strict <). */
+export function shopWinsE(ctx, shopPos, x, z) {
+  if (!shopPos) return false;
+  var sd = dist2(x, z, shopPos.x, shopPos.z);
+  var gd = nearestGiverDist(ctx, x, z);
+  return !(gd <= missionTalkRange(ctx) && gd < sd);
+}
+
 function playerPos(ctx) {
   var G = ctx && ctx.G ? ctx.G : null;
   if (G && G.player) return { x: G.player.x || 0, z: G.player.z || 0 };
@@ -368,10 +414,17 @@ function step(dt, t) {
   var pp = playerPos(ctx);
   var near = nearestShop(S.shops, pp.x, pp.z, SHOP_RANGE);
   S.near = near;
+  /* JC-P4-03: nearest-prompt arbitration — the shop only shows its
+     prompt and takes E when it wins the press (see shopWinsE). When
+     a mission giver is nearer, the shop prompt stays hidden and the
+     edge is left for missions.js, so only one prompt is ever live and
+     E always reaches the nearest one. */
+  var wins = near ? shopWinsE(ctx, near.pos, pp.x, pp.z) : false;
+  S.wins = wins;
   /* prompt pill (dad.js convention) */
   try {
     if (S.promptEl) {
-      if (near && !S.openShop) {
+      if (near && !S.openShop && wins) {
         S.promptEl.textContent = '🛍️ ' + near.name + ' — press E / tap USE';
         S.promptEl.style.display = 'block';
       } else {
@@ -380,9 +433,12 @@ function step(dt, t) {
     }
   } catch (e) { /* prompt is a bonus */ }
   /* E / USE edge — consumed so it cannot double-fire. DAD's update is
-     registered before ours, so DAD wins the edge when near DAD. */
+     registered before ours, so DAD wins the edge when near DAD.
+     JC-P4-03: shops now registers before missions (see jerica-game.js
+     initP306Modules), so this is the first consumer after DAD — and
+     it yields to a nearer mission giver instead of eating the press. */
   var st = inputState(ctx);
-  if (near && !S.openShop && st && st.interact) {
+  if (near && !S.openShop && wins && st && st.interact) {
     st.interact = false;
     openShopCounter(ctx, near.id);
   }
@@ -401,7 +457,7 @@ export function init(ctx) {
       blurb: def.blurb, items: def.items.slice(), pos: pos
     });
   }
-  S = { ctx: ctx, shops: shops, near: null, openShop: null, panel: null, promptEl: null, api: null };
+  S = { ctx: ctx, shops: shops, near: null, wins: false, openShop: null, panel: null, promptEl: null, api: null };
   /* build the counters into the scene */
   try {
     var T3 = ctx && ctx.THREE ? ctx.THREE : null;
@@ -421,8 +477,12 @@ export function init(ctx) {
     if (typeof document !== 'undefined') {
       var p = document.createElement('div');
       p.id = PROMPT_ID;
-      p.style.cssText = 'position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:20;display:none;background:rgba(10,16,34,.85);color:#fff;border:1px solid #ffd21f;border-radius:999px;padding:8px 16px;font:600 15px/1.4 system-ui,sans-serif;pointer-events:none';
-      document.body.appendChild(p);
+      p.style.cssText = 'position:absolute;left:50%;bottom:96px;transform:translateX(-50%);z-index:20;display:none;background:rgba(10,16,34,.85);color:#fff;border:1px solid #ffd21f;border-radius:999px;padding:8px 16px;font:600 15px/1.4 system-ui,sans-serif;pointer-events:none';
+      /* JC-P4-03: prompt lives inside #app — body-level z-20 sat UNDER
+         the opaque z-40 #game shell and never painted (same bug class
+         as the HUD buttons). Inside #app it is above the canvas and
+         below the z-40 help panel. */
+      (document.getElementById('app') || document.body).appendChild(p);
       S.promptEl = p;
     }
   } catch (e) { S.promptEl = null; }
@@ -442,7 +502,10 @@ export function init(ctx) {
     close: closeShopCounter,
     isOpen: isShopCounterOpen,
     nearest: function (x, z) { return nearestShop(shops, x, z, SHOP_RANGE); },
-    get nearShop() { return S.near; }
+    get nearShop() { return S.near; },
+    /* JC-P4-03: exposes the per-frame E arbitration so missions.js can
+       hide its prompt when the shop wins (otherwise both pills show). */
+    get winsE() { return S.wins; }
   };
   S.api = api;
   return api;

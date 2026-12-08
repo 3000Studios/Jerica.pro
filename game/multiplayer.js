@@ -26,15 +26,26 @@
      ctx.THREE; buildPerson is dynamically imported from
      '/lib/jadon/jadon-characters.js' (absolute path — no import map, no
      bare 'three', CSP-safe like jerica-game.js).
-   - CSP NOTE FOR THE COORDINATOR: Jerica's _headers currently has
-     connect-src 'self' only. The PeerJS signalling channel
-     (https://0.peerjs.com + wss://0.peerjs.com) CANNOT connect until
-     _headers gains exactly Jadon's addition:
-       connect-src 'self' https://0.peerjs.com wss://0.peerjs.com
-     The vendored PeerJS script itself is same-origin so script-src is
-     fine. This module does NOT change _headers — the coordinator must
-     land that one-line addition or live multiplayer will fail at Host/
-     Join time with the friendly "can't reach the game server" note.
+   - CSP NOTE (V13, JC-P4-03): the live _headers DOES now allow the
+     PeerJS signalling channel — connect-src includes
+     https://0.peerjs.com + wss://0.peerjs.com (verified in the V12
+     base _headers). The vendored PeerJS script itself is same-origin
+     so script-src is fine. This module does NOT change _headers.
+   - V13 (JC-P4-03 defect #8): a host whose signalling connection
+     fails used to sit in "Waiting for your friend…" forever — the
+     peer 'error' in 'hosting' state fell through handleClose() with
+     no matching branch, and a synchronously-throwing Peer
+     constructor was swallowed the same way. handleClose() now fails
+     a host with no peer yet ('server'), and peerLinkFactory re-throws
+     a constructor failure so host()/join() fail cleanly to solo.
+   - V13 (JC-P4-03 defect #8, ROOT CAUSE): the guest used to create
+     its Peer with the ROOM id as its own id — but the host already
+     holds that id, so PeerJS answers 'unavailable-id' and EVERY join
+     failed with "No room with that code" even when the room existed.
+     The guest now registers under its own unique id (room id +
+     '-g-' + random) and connects TO the room id; the host keeps the
+     room id as its own. Proven in the harness with a fake PeerJS
+     transport that replicates the per-id registry.
    - UI: a standalone 👥 Friends HUD button + panel (NOT a phone tab —
      play-test #6 found the phone's Shop/Dress Up dialogs invisible, so
      multiplayer does not depend on the phone dialog at all). */
@@ -345,6 +356,11 @@ export function createSession(opts) {
     }
     if (s.state === 'joining') { fail('server'); return; }
     if (s.state === 'reconnecting') { fail('lost'); return; }
+    /* V13: a host with no peer yet has no connection to lose — a close
+       here means the signalling channel died (or the peer id was
+       taken). Fail to solo instead of waiting forever for a friend
+       who can never arrive. */
+    if (s.state === 'hosting') { fail('server'); return; }
   }
 
   function makeHandlers() {
@@ -492,8 +508,22 @@ function peerLinkFactory(PeerCtor) {
       }
     };
     try {
-      peer = new PeerCtor(peerId, PEER_OPTIONS);
-    } catch (e) { handlers.onError(e); return link; }
+      /* V13 (JC-P4-03 defect #8, root cause): the guest MUST register
+         under its OWN id. V12 created the guest Peer with the room id
+         — which the host already holds — so PeerJS answered
+         'unavailable-id' and every join failed with "No room with
+         that code" even when the room existed. The guest now gets a
+         unique id (room id + '-g-' + random) and connects TO the room
+         id; the host keeps the room id as its own. */
+      var ownId = role === 'guest' ? peerId + '-g-' + makeRid() : peerId;
+      peer = new PeerCtor(ownId, PEER_OPTIONS);
+    } catch (e) {
+      /* V13: re-throw — createSession.host()/join() catch this and fail
+         cleanly to solo. Swallowing it here used to leave the host
+         stuck in "hosting" with a dead link and a code nobody could
+         ever join. */
+      throw e;
+    }
     peer.on('error', function (err) { handlers.onError(err); });
     if (role === 'host') {
       peer.on('open', function () { /* waiting for the guest — no event needed */ });

@@ -1,11 +1,48 @@
-/* MORE PETS — Jerica's City V12 (JC-P4-02 Phase B, LIFE).
+/* MORE PETS — Jerica's City V12 (JC-P4-02 Phase B, LIFE),
+   V13 fix (JC-P4-03 play-test #7 defect #6): the kitten + parrot
+   were UNFINDABLE. Root causes, verified against base V12
+   (jerica-game.js, districts.js, missions-life.js, phone.js):
+     (1) The kitten's home was the Dreamland Park district CENTRE
+         (-200,-200) — the exact centre of the pond (r 14) AND the
+         fountain (basin cylinder r 1.4-1.6, y 0-0.8; column to y 1.8).
+         The whole kitten is ~0.59 m tall, so it sat ENTIRELY INSIDE
+         the solid fountain basin, invisible from every angle. The
+         win (2.2 m) was theoretically reachable, but no player could
+         see what to walk toward. step() also pins home pets to the
+         home spot every frame, so it could never wander out.
+     (2) The parrot's home was the Animal Paradise district CENTRE
+         (0,200) — open plaza, spawns fine, but a 0.55 m green parrot
+         on green grass in a 180 m-wide district cell, with NO beacon,
+         NO map marker, NO mission and NO Help line mentioning it.
+         Nothing in the game ever told the player either pet exists.
+         The tester never left Diamond Downtown — correctly, since
+         nothing pointed them elsewhere.
+   V13 FIX (this file only — no other file touched):
+     - Homes moved OFF the district centres to clear, walkable,
+       landmark-adjacent lawn: kitten to the pond's south lawn
+       (park dx 0, dz +18 -> -200,-182; 18 m south of the fountain,
+       clear of the pond ellipse, trees, swings and PARK CAFE);
+       parrot to the front of BIRD HOUSE (animal dx -20, dz -10 ->
+       -20,190; 4 m south of the Bird House south face, clear of the
+       zoo walls, dome and neighbouring buildings).
+     - Each home now has a BEACON (same proven pattern as the café
+       beam in jerica-game.js: SOLID MeshBasicMaterial, fog:false,
+       bright colour + white-hot core + emissive octahedron top):
+       ground ring + 9 m beam + pulsing octahedron. Visible only
+       while the pet is at home (hidden while following or
+       dismissed), so it marks exactly where to walk.
+     - New api.getPetLocations() hook (same shape as climb/dad
+       getLocation/getPosition) so phone.js can plot the pets on the
+       map — snippet in NOTES.md; the coordinator applies it.
    The puppy was the start. Two more obtainable pets, same follow +
    persist + dismiss rules as puppy.js:
 
-     🐱 Kitten — waits in Dreamland Park (Phase A district 'park';
-                 base V6 fallback: the quiet south-west lawn).
-     🦜 Parrot — waits in Animal Paradise (Phase A district 'animal';
-                 base V6 fallback: the south-east lawn).
+     🐱 Kitten — waits on the south lawn of Dreamland Park
+                 (Phase A district 'park'; base V6 fallback: the
+                 quiet south-west lawn).
+     🦜 Parrot — waits in front of BIRD HOUSE in Animal Paradise
+                 (Phase A district 'animal'; base V6 fallback: the
+                 south-east lawn).
 
    PET-SLOT DECISION (documented here so the coordinator never has to
    guess): ONE ACTIVE PET AT A TIME. The save keeps a collection —
@@ -33,22 +70,25 @@ export var BARK_MAX = 9;          /* seconds between idle sounds (max) */
 export var WEB_HIT_RADIUS = 1.2;  /* webs splat radius that counts as a hit */
 export var SHOT_RANGE = 45;       /* paintball ray test range (metres) */
 export var PARROT_FLY_HEIGHT = 2.2; /* parrot hovers this high while following */
+export var BEACON_HEIGHT = 9;     /* pet home beacon beam height (metres) */
 
 export var PET_DEFS = [
   {
     id: 'kitten', name: 'Kitten', emoji: '🐱',
-    blurb: 'A tiny orange kitten waiting in Dreamland Park.',
-    district: { id: 'park', dx: 0, dz: 0 },
+    blurb: 'A tiny orange kitten waiting on the south lawn of Dreamland Park.',
+    hint: 'Dreamland Park, south lawn by the pond — follow the orange beacon.',
+    district: { id: 'park', dx: 0, dz: 18 },
     base: { x: -60, z: 60 },
-    color: '#f2a541', belly: '#fff2dc', dark: '#8a5a2b',
+    color: '#f2a541', belly: '#fff2dc', dark: '#8a5a2b', beacon: '#ff9e2b',
     sound: 'meow', phrases: ['meow! pet me!', 'purrr…', 'meow meow!', 'pet me pleeeease!']
   },
   {
     id: 'parrot', name: 'Parrot', emoji: '🦜',
-    blurb: 'A chatty green parrot waiting in Animal Paradise.',
-    district: { id: 'animal', dx: 0, dz: 0 },
+    blurb: 'A chatty green parrot waiting in front of BIRD HOUSE in Animal Paradise.',
+    hint: 'Animal Paradise, in front of BIRD HOUSE — follow the green beacon.',
+    district: { id: 'animal', dx: -20, dz: -10 },
     base: { x: 60, z: 60 },
-    color: '#3fae5a', belly: '#ffd21f', dark: '#2a6a3a',
+    color: '#3fae5a', belly: '#ffd21f', dark: '#2a6a3a', beacon: '#2bff88',
     sound: 'squawk', phrases: ['squawk! hello!', 'pretty bird!', 'squawk squawk!', 'hello hello!']
   }
 ];
@@ -127,6 +167,35 @@ export function resolvePetHome(ctx, def) {
     }
   }
   return { x: def.base.x, z: def.base.z };
+}
+
+/* Live pet locations for the phone map (same hook shape as climb's
+   getCourseLocation / dad's getPosition): one row per pet with its
+   home spot, so phone.js can plot them without knowing districts.
+   Safe before init (returns []) and safe with no save. */
+export function getPetLocations(ctx) {
+  var out = [];
+  var c = ctx || (S && S.ctx) || null;
+  if (!S) {
+    /* pre-init: homes still resolve from the defs + district list */
+    PET_DEFS.forEach(function (def) {
+      var home = resolvePetHome(c, def);
+      out.push({ id: def.id, name: def.name, emoji: def.emoji, hint: def.hint, x: home.x, z: home.z, owned: false, active: false, state: 'home' });
+    });
+    return out;
+  }
+  var save = ensurePetSave(c);
+  Object.keys(S.pets).forEach(function (id) {
+    var pet = S.pets[id];
+    out.push({
+      id: id, name: pet.def.name, emoji: pet.def.emoji, hint: pet.def.hint,
+      x: pet.home.x, z: pet.home.z,
+      owned: !!(save && save.owned.indexOf(id) !== -1),
+      active: !!(save && save.active === id),
+      state: pet.state
+    });
+  });
+  return out;
 }
 
 function playerPos(ctx) {
@@ -231,6 +300,62 @@ function buildParrot(T3, def) {
   return g;
 }
 
+/* Home beacon (V13): ground ring + tall beam + pulsing octahedron so
+   the pet's spot reads from across its district. Same proven recipe
+   as the café beam (jerica-game.js) and the mission target ring
+   (missions.js): SOLID MeshBasicMaterial (never additive — additive
+   pink at 0.4 opacity was invisible on a bright sky), fog:false so
+   distance fog never swallows it, bright pet colour + white-hot
+   core for contrast. Visual only: never added to any collider list,
+   no movement blocking. Shown only while the pet is at home —
+   hidden while it follows Jerica or is mid-poof after a dismiss. */
+function buildBeacon(T3, def, home) {
+  var g = new T3.Group();
+  g.name = 'pet-beacon-' + def.id;
+  var beaconColor = def.beacon || def.color;
+  var ring = new T3.Mesh(
+    new T3.RingGeometry(1.2, 1.7, 28),
+    new T3.MeshBasicMaterial({ color: beaconColor, transparent: true, opacity: 0.85, side: T3.DoubleSide, fog: false })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.06;
+  ring.name = 'pet-beacon-ring-' + def.id;
+  g.add(ring);
+  /* Beam is deliberately narrower (r 0.55-0.8) and more transparent
+     than the café beam (r 1.5-2.2, opacity 0.95): the pet stands
+     INSIDE the beam, and a fat opaque column would hide the very
+     animal it marks. The octahedron on top is the long-distance
+     signal; the ring marks the exact win spot. */
+  var beam = new T3.Mesh(
+    new T3.CylinderGeometry(0.55, 0.8, BEACON_HEIGHT, 12, 1, true),
+    new T3.MeshBasicMaterial({ color: beaconColor, transparent: true, opacity: 0.55, side: T3.DoubleSide, fog: false, depthWrite: false })
+  );
+  beam.position.y = BEACON_HEIGHT / 2;
+  beam.name = 'pet-beacon-beam-' + def.id;
+  g.add(beam);
+  var core = new T3.Mesh(
+    new T3.CylinderGeometry(0.22, 0.32, BEACON_HEIGHT, 8, 1, true),
+    new T3.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9, side: T3.DoubleSide, fog: false, depthWrite: false })
+  );
+  core.position.y = BEACON_HEIGHT / 2;
+  core.name = 'pet-beacon-core-' + def.id;
+  g.add(core);
+  var top = new T3.Mesh(
+    new T3.OctahedronGeometry(0.55),
+    new T3.MeshStandardMaterial({ color: def.color, emissive: beaconColor, emissiveIntensity: 1.6, roughness: 0.2 })
+  );
+  top.position.y = BEACON_HEIGHT + 0.4;
+  top.castShadow = true;
+  top.name = 'pet-beacon-top-' + def.id;
+  g.add(top);
+  g.position.set(home.x, 0, home.z);
+  g.userData.ring = ring;
+  g.userData.beam = beam;
+  g.userData.core = core;
+  g.userData.top = top;
+  return g;
+}
+
 /* Speech bubble (DOM, puppy.js convention): the pet begs for pets. */
 function showBubble(ctx, pet, text) {
   try {
@@ -240,8 +365,11 @@ function showBubble(ctx, pet, text) {
     if (!b) {
       b = document.createElement('div');
       b.id = id;
-      b.style.cssText = 'position:fixed;left:50%;bottom:150px;transform:translateX(-50%);z-index:19;background:#fff;color:#140410;border:2px solid #ff5da2;border-radius:16px;padding:6px 12px;font:700 14px/1.4 system-ui,sans-serif;pointer-events:none;box-shadow:0 4px 16px rgba(0,0,0,.25)';
-      document.body.appendChild(b);
+      b.style.cssText = 'position:absolute;left:50%;bottom:150px;transform:translateX(-50%);z-index:19;background:#fff;color:#140410;border:2px solid #ff5da2;border-radius:16px;padding:6px 12px;font:700 14px/1.4 system-ui,sans-serif;pointer-events:none;box-shadow:0 4px 16px rgba(0,0,0,.25)';
+      /* JC-P4-03: bubble lives inside #app — body-level z-19 sat UNDER
+         the opaque z-40 #game shell and never painted (same bug class
+         as the HUD buttons). */
+      (document.getElementById('app') || document.body).appendChild(b);
     }
     b.textContent = pet.def.emoji + ' ' + text;
     b.style.display = 'block';
@@ -373,6 +501,21 @@ function step(dt, t) {
   Object.keys(S.pets).forEach(function (id) {
     var pet = S.pets[id];
     var def = pet.def;
+    /* Beacon visibility + pulse: the beacon marks the home spot, so
+       it is visible exactly when the pet is AT home (unowned, parked
+       or respawned after a poof) and hidden while the pet follows
+       Jerica or is mid-poof. Runs before the state branches below,
+       which return early. */
+    try {
+      if (pet.beacon) {
+        pet.beacon.visible = (pet.state === 'home');
+        if (pet.beacon.visible && pet.beacon.userData.top) {
+          pet.beacon.userData.top.rotation.y += dt * 1.2;
+          var pulse = 1 + 0.12 * Math.sin(t * 3);
+          pet.beacon.userData.top.scale.set(pulse, pulse, pulse);
+        }
+      }
+    } catch (e) { /* beacon is a bonus */ }
     if (!pet.group) return;
     if (pet.state === 'dismissed') {
       /* cartoon poof: shrink fast, then respawn at home */
@@ -447,14 +590,17 @@ export function init(ctx) {
   PET_DEFS.forEach(function (def) {
     var home = { x: def.base.x, z: def.base.z, y: 0 };
     try { home = resolvePetHome(ctx, def); home.y = 0; } catch (e) { home = { x: def.base.x, z: def.base.z, y: 0 }; }
-    var pet = { def: def, home: home, state: 'home', group: null, chatterT: 3 + Math.random() * 3, dismissT: 0, noWinUntil: 0 };
+    var pet = { def: def, home: home, state: 'home', group: null, beacon: null, chatterT: 3 + Math.random() * 3, dismissT: 0, noWinUntil: 0 };
     try {
       if (T3 && scene && typeof scene.add === 'function') {
         pet.group = def.id === 'kitten' ? buildKitten(T3, def) : buildParrot(T3, def);
         pet.group.position.set(home.x, 0, home.z);
         scene.add(pet.group);
+        /* V13: beacon at the home spot so the pet can be found. */
+        pet.beacon = buildBeacon(T3, def, home);
+        scene.add(pet.beacon);
       }
-    } catch (e) { pet.group = null; }
+    } catch (e) { pet.group = null; pet.beacon = null; }
     pets[def.id] = pet;
   });
   S = { ctx: ctx, pets: pets, api: null };
@@ -479,10 +625,12 @@ export function init(ctx) {
     dismissPet: function (id) { return dismissPet(ctx, id); },
     park: function (id) { return parkPet(ctx, id); },
     checkShot: function (o, d) { return checkShot(ctx, o, d); },
-    checkWebHit: function (x, y, z) { return checkWebHit(ctx, x, y, z); }
+    checkWebHit: function (x, y, z) { return checkWebHit(ctx, x, y, z); },
+    getPetLocations: function () { return getPetLocations(ctx); },
+    locations: function () { return getPetLocations(ctx); }
   };
   S.api = api;
   return api;
 }
 
-export default { init: init, PET_DEFS: PET_DEFS, winPet: winPet, dismiss: dismiss, ensurePetSave: ensurePetSave, getActivePet: getActivePet };
+export default { init: init, PET_DEFS: PET_DEFS, winPet: winPet, dismiss: dismiss, ensurePetSave: ensurePetSave, getActivePet: getActivePet, getPetLocations: getPetLocations };

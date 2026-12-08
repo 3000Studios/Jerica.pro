@@ -63,7 +63,14 @@
    tower) + Phase C multiplayer (PeerJS friend-code P2P), _headers peerjs
    connect-src. Phase A districts/peds/traffic/cars untouched; the
    DISTRICTS handoff below stays a guarded no-op (Phase B shops fall back
-   to V6 coordinates when ctx.districts is absent). */
+   to V6 coordinates when ctx.districts is absent).
+   V13 (JC-P4-03, play-test #7 fixes on V12 HEAD 444562e2): HUD buttons
+   moved inside #app + distinct offsets (dad/phone/webs ?v=4, skateboard
+   ?v=2, game.css ?v=4), camera no-clip (clamped dist/lerp, proven-good
+   only), café E arbitration (shops before missions, shopWinsE),
+   webs ground-plane splat, pets beacons + new homes, tower enterable,
+   multiplayer guest-id fix, plaza video resume on keydown/pointerdown,
+   DAD mission talk-gated, U show/hide (nextHudMode). */
 import * as THREE from '/lib/three.module.min.js';
 import { createInput } from '/lib/jadon/jadon-input.js';
 import { buildPerson } from '/lib/jadon/jadon-characters.js';
@@ -73,27 +80,24 @@ import * as AudioMod from '/game/audio.js?v=1';
 import * as ApartmentMod from '/game/apartment.js?v=1';
 import * as ShopMod from '/game/shop.js?v=2'; /* JC-P4-02: dialog styles moved to game.css */
 import * as CustomizeMod from '/game/customize.js?v=2'; /* JC-P4-02: dialog styles moved to game.css */
-import * as DadMod from '/game/dad.js?v=4'; /* JC-P4-01 drag-gate + JC-P4-02 timer/countdown/FIRE button (rebase merge); ?v=4: JC-OVERHAUL T3 weapons hook in fire() */
-import * as WeaponsMod from '/game/weapons.js?v=1'; /* JC-OVERHAUL T3: CoD-class paintball weapons + ADS (dad fire() consults ctx.weapons) */
+import * as DadMod from '/game/dad.js?v=4'; /* JC-P4-01 drag-gate + JC-P4-02 timer/countdown/FIRE button (rebase merge); ?v=3 because merged content differs from live ?v=2 */
 import * as GraphicsMod from '/game/graphics.js?v=1';
-import * as PhoneMod from '/game/phone.js?v=4'; /* Train 1: openSettings() + 🎮 Controls section (?v=4) */
-import * as ControlsMod from '/game/controls.js?v=1'; /* Train 1: touch-controls polish + settings (ctx.controls) */
-import * as AbilitiesMod from '/game/abilities.js?v=1'; /* Train 2: CoD abilities math (crouch/slide) */
-import * as WebsMod from '/game/webs.js?v=3'; /* JC-P4-02 rebase: EDIT 4 pet check + WEB button moved (?v=3: content differs from live ?v=2) */
+import * as PhoneMod from '/game/phone.js?v=4'; /* JC-P4-02: dialog styles moved to game.css (?v=3: content differs from live ?v=2) */
+import * as WebsMod from '/game/webs.js?v=4'; /* JC-P4-02 rebase: EDIT 4 pet check + WEB button moved (?v=3: content differs from live ?v=2) */
 import * as ClimbMod from '/game/climb.js?v=1';
 import * as PuppyMod from '/game/puppy.js?v=1';
 /* JC-P4-02 Phase B (LIFE): shops, life missions, more pets, tower interior. */
-import * as ShopsMod from '/game/shops.js?v=1';
-import * as MissionsLifeMod from '/game/missions-life.js?v=1';
-import * as PetsMod from '/game/pets.js?v=1';
-import * as TowerMod from '/game/tower.js?v=1';
+import * as ShopsMod from '/game/shops.js?v=2';
+import * as MissionsLifeMod from '/game/missions-life.js?v=2';
+import * as PetsMod from '/game/pets.js?v=2';
+import * as TowerMod from '/game/tower.js?v=2';
 import * as HudMode from '/game/hud-mode.js?v=1';
 /* JC-BUILD T2 (fun systems): missions, Turbo Jeep + race, crystal
    shards, skateboard, Tower Light-Up event. */
-import * as MissionsMod from '/game/missions.js?v=1';
+import * as MissionsMod from '/game/missions.js?v=2';
 import * as JeepMod from '/game/jeep.js?v=1';
 import * as ShardsMod from '/game/shards.js?v=1';
-import * as SkateboardMod from '/game/skateboard.js?v=1';
+import * as SkateboardMod from '/game/skateboard.js?v=2';
 import * as LightupMod from '/game/lightup.js?v=1';
 /* JC-BUILD T3 (world expansion wave 1): District 2 — Crystal
    Shopping District, District 3 — Starlight Beach. Geometry is built
@@ -117,7 +121,7 @@ import * as PedsMod from '/game/peds.js?v=1';
 import * as TrafficMod from '/game/traffic.js?v=1';
 import * as CarsMod from '/game/cars.js?v=2'; /* JC-P4-02 rebase: Jeep display label renamed (content differs from live ?v=1) */
 /* JC-P4-02 Phase C (2-player friend-code multiplayer, PeerJS P2P). */
-import * as MultiplayerMod from '/game/multiplayer.js?v=1';
+import * as MultiplayerMod from '/game/multiplayer.js?v=2';
 
 /* ---------------- Jerica (rebranded protagonist spec) ---------------- */
 export var JERICA_SPEC = {
@@ -130,7 +134,7 @@ export var JERICA_SPEC = {
 };
 
 export var SAVE_KEY = 'jericas-city-save-v1';
-export var VERSION = 15; /* Train 3: paintball weapons + ADS (weapons.js, dad ?v=4), on Train 2 (V14); bump with every ?v= change on the game files */
+export var VERSION = 13; /* JC-P4-03: play-test #7 fixes — HUD buttons visible/clickable, phone X, camera no-clip, café E arbitration, webs ground splat, pets findable, tower enterable, multiplayer join fix, plaza video resume, DAD talk-gated mission, U show/hide; bump with every ?v= change on the game files */
 
 /* ---------------- media slots (JC-P3-04) ----------------
    ONE config the media agent fills in. Empty string = procedural
@@ -250,12 +254,40 @@ function withMedia(material, slotKey, repeat, label) {
 }
 
 /* Registered videos, so a later user gesture can resume any that the
-   autoplay policy blocked at boot. */
+   autoplay policy blocked at boot. Entries are { slot, video } so a
+   browser test can ask per-slot whether the video is actually playing
+   (see getVideoState). */
 var videoRegistry = [];
-function resumeVideos() {
-  videoRegistry.forEach(function (v) {
+export function resumeVideos() {
+  videoRegistry.forEach(function (entry) {
+    var v = (entry && entry.video) ? entry.video : entry;
     if (v && v.paused) { try { var p = v.play(); if (p && p.catch) p.catch(function () {}); } catch (e) { /* ignore */ } }
   });
+}
+
+/* JC-P4-03: per-slot live video state for the browser test (play-test
+   #7 defect #9). status is the load/playback state recorded in
+   window.__jericaMedia.videos; playing is the live element state
+   (not paused, has data, not ended); currentTime is reported so a
+   test can sample twice and prove the video is ADVANCING, not frozen
+   on one frame. present=false means withVideo never created an
+   element for the slot (no document / no video support in Node). */
+export function getVideoState(slotKey) {
+  var entry = null;
+  videoRegistry.forEach(function (e) { if (e && e.slot === slotKey) entry = e; });
+  var status = __mediaStatus.videos[slotKey] || 'pending';
+  var detail = __mediaStatus.detail[slotKey] || null;
+  var face = detail ? detail.face : '';
+  if (!entry || !entry.video) {
+    return { slot: slotKey, status: status, present: false, playing: false, paused: null, currentTime: null, readyState: null, face: face };
+  }
+  var v = entry.video;
+  var playing = false, paused = null, currentTime = null, readyState = null;
+  try {
+    paused = v.paused; currentTime = v.currentTime; readyState = v.readyState;
+    playing = !v.paused && !v.ended && v.readyState >= 2;
+  } catch (e) { /* element state is best-effort */ }
+  return { slot: slotKey, status: status, present: true, playing: playing, paused: paused, currentTime: currentTime, readyState: readyState, face: face };
 }
 
 /* Video slots (cafeTv, plazaScreen): same idea as withMedia, but the URL
@@ -270,7 +302,7 @@ function resumeVideos() {
    optional `anim` is an animated procedural fallback (see
    makeScreenAnim): the video swap disables it, so the screen is never
    both animating procedurally and playing video. */
-function withVideo(material, slotKey, anim, label) {
+export function withVideo(material, slotKey, anim, label) {
   var url = MEDIA_SLOTS[slotKey];
   __mediaStatus.detail[slotKey] = { kind: 'video', status: 'loading', face: label || '' };
   if (!url || typeof document === 'undefined' || !document.createElement) return material;
@@ -284,7 +316,7 @@ function withVideo(material, slotKey, anim, label) {
     tex.colorSpace = THREE.SRGBColorSpace;
     var swapped = false, retried = false;
     __mediaStatus.videos[slotKey] = 'loading'; mediaStatus();
-    videoRegistry.push(video);
+    videoRegistry.push({ slot: slotKey, video: video });
     function swap() {
       if (swapped) return; swapped = true;
       material.map = tex; material.needsUpdate = true;
@@ -511,6 +543,126 @@ export function cameraDesired(target, yaw, pitch, dist) {
     y: target.y + sp * dist,
     z: target.z - Math.cos(yaw) * cp * dist
   };
+}
+
+/* JC-P4-03: camera-vs-geometry clamp (play-test #7 defect #3).
+   Root cause, measured against the V12 code: the raycast clamp was
+   `dist = Math.max(2.2, hits[0].distance - 0.4)` — a 2.2 m MINIMUM
+   distance. Whenever the player stood closer than 2.2 m to a wall,
+   the camera was FORCED to 2.2 m along the ray, i.e. straight THROUGH
+   the wall face and into the solid box behind it, where the view is
+   the flat pink/purple inside of a facade. The lerp then carried that
+   in-wall position forward, and `_lastGoodCam` recorded it (the old
+   snap-back only fired on non-finite/y<MIN), so the void persisted
+   across a hard refresh — the saved PLAYER position replays the same
+   broken clamp, and no camera yaw/pitch/dist is ever persisted (the
+   save carries no cam fields; boot always starts yaw=PI, pitch=0.32,
+   dist=6.5). Three changes: (1) the minimum distance is a near-plane
+   guard (0.25 m), so a close wall pulls the camera IN FRONT of it
+   instead of through it. (A larger minimum would be worse, not
+   better: when the player is pressed 0.35 m from a wall — the collider
+   radius — any minimum above hit-0.4 puts the camera past the wall
+   face. When the wall is far, hit-0.4 already exceeds the guard, so
+   the guard never costs distance);
+   (2) the lerped position is re-clamped every frame, so the lerp path
+   can never swing through a wall; (3) `_lastGoodCam` is only updated
+   from a position the raycast proves is outside solid geometry. */
+export var CAMERA_MIN_DIST = 0.25; /* absolute closest the orbit camera may sit to the player (near-plane guard) */
+export function clampCameraDist(hitDist) {
+  if (hitDist == null || !isFinite(hitDist)) return null;
+  return Math.max(CAMERA_MIN_DIST, hitDist - 0.4);
+}
+
+/* Full per-frame orbit-camera update. Pure given a raycast callback:
+   o = { target:{x,y,z}, yaw, pitch, dist, current:{x,y,z}|null,
+         lastGood:{x,y,z}|null, dt, raycast(origin, dir, far) -> first
+         hit distance along the ray, or null when nothing is hit }.
+   Returns { pos, lastGood }. The returned pos is outside solid
+   geometry whenever the raycast can prove it: the desired distance is
+   clamped, the lerped position is re-clamped along its own ray, the
+   y floor is applied last, and a position that still fails validation
+   falls back to the last proven-good transform instead of being
+   stored. step() passes G.raycaster against G.solidMeshes; the Node
+   harness passes an AABB raycaster built from WORLD. */
+export function computeCameraPosition(o) {
+  var target = o.target;
+  var yaw = (o.yaw != null && isFinite(o.yaw)) ? o.yaw : Math.PI;
+  var pitch = (o.pitch != null && isFinite(o.pitch)) ? o.pitch : 0.32;
+  var dist = (o.dist != null && isFinite(o.dist) && o.dist > 0) ? o.dist : 6.5;
+  var lastGood = (o.lastGood && isFinite(o.lastGood.x) && isFinite(o.lastGood.y) && isFinite(o.lastGood.z)) ? o.lastGood : null;
+  var dt = (isFinite(o.dt) && o.dt > 0) ? o.dt : 0.016;
+  var raycast = (typeof o.raycast === 'function') ? o.raycast : null;
+  function rayHit(from, to) {
+    if (!raycast) return null;
+    var dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+    var len = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (len <= 0.01) return null;
+    var h = raycast(from, { x: dx / len, y: dy / len, z: dz / len }, len);
+    return (h != null && isFinite(h)) ? h : null;
+  }
+  function segLen(a, b) {
+    var dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+    return Math.sqrt(dx * dx + dy * dy + dz * dz);
+  }
+  /* 1. clamp the desired distance against the first wall on the ray */
+  var desired = cameraDesired(target, yaw, pitch, dist);
+  var hit = rayHit(target, desired);
+  if (hit != null) {
+    var cd = clampCameraDist(hit);
+    if (cd != null) dist = cd;
+  }
+  /* 2. lerp toward the clamped target position */
+  var finalPos = sanitizeCameraPos(cameraDesired(target, yaw, pitch, dist), lastGood);
+  var k = 1 - Math.exp(-14 * dt);
+  if (!isFinite(k)) k = 0.5;
+  var cur = o.current || finalPos;
+  var pos = {
+    x: cur.x + (finalPos.x - cur.x) * k,
+    y: cur.y + (Math.max(CAMERA_MIN_Y, finalPos.y) - cur.y) * k,
+    z: cur.z + (finalPos.z - cur.z) * k
+  };
+  /* 3. post-lerp clamp: the straight lerp path can swing through a
+     wall even when both ends are valid (e.g. orbiting around a corner,
+     or recovering from an in-wall start position). Pull the lerped
+     point back along its own target->pos ray to just in front of the
+     first hit. */
+  var plen = segLen(target, pos);
+  if (plen > 0.01) {
+    var hit2 = rayHit(target, pos);
+    /* 1e-4 m tolerance: float noise only. The old 0.05 m tolerance
+       swallowed real penetrations — a camera 0.04 m inside a wall
+       face passed as valid and the void persisted. */
+    if (hit2 != null && hit2 < plen - 1e-4) {
+      var d2 = clampCameraDist(hit2);
+      if (d2 != null) {
+        pos = {
+          x: target.x + (pos.x - target.x) / plen * d2,
+          y: target.y + (pos.y - target.y) / plen * d2,
+          z: target.z + (pos.z - target.z) / plen * d2
+        };
+        plen = d2;
+      }
+    }
+  }
+  /* 4. sanitize + ground floor */
+  pos = sanitizeCameraPos(pos, lastGood);
+  if (pos.y < CAMERA_MIN_Y) pos.y = CAMERA_MIN_Y;
+  /* 5. validate before recording as last-good: the segment from the
+     player to the camera must be clear of solid geometry. An
+     in-wall position is never stored, so it can never be reloaded. */
+  var vLen = segLen(target, pos);
+  var vHit = (vLen > 0.01) ? rayHit(target, pos) : null;
+  var ok = isFinite(pos.x) && isFinite(pos.y) && isFinite(pos.z) && pos.y >= CAMERA_MIN_Y &&
+    (vHit == null || vHit >= vLen - 1e-4);
+  var nextGood = ok ? { x: pos.x, y: pos.y, z: pos.z } : lastGood;
+  /* 6. if the result still fails validation (e.g. the player is
+     pressed so close to a wall that no 0.8 m camera slot exists on
+     this ray), hold the last proven-good transform instead of
+     entering the wall. */
+  if (!ok && lastGood) {
+    pos = { x: lastGood.x, y: Math.max(CAMERA_MIN_Y, lastGood.y), z: lastGood.z };
+  }
+  return { pos: pos, lastGood: nextGood };
 }
 
 /* ---------------- procedural textures (canvas, no files) ----------------
@@ -1256,6 +1408,10 @@ export function buildDistrict() {
       /* plaza LED screen on the tower's plaza (south) face, below the sign */
       var scrFrame = new THREE.Mesh(new THREE.BoxGeometry(11.6, 6.1, 0.3), trimMat);
       scrFrame.position.set(b.x, 4.5, b.z + b.d / 2 + 0.1); group.add(scrFrame);
+      /* JC-P4-03: the screen frame is a solid box the orbit camera can
+         enter (y 1.45-7.55 on the tower face) — register it so the
+         camera raycast stops in front of it. */
+      scrFrame.name = 'plaza-screen-frame'; solidMeshes.push(scrFrame);
       var plazaAnim = plazaScreenAnim();
       var scrMat = withVideo(new THREE.MeshBasicMaterial({ map: plazaAnim.tex, fog: false }), 'plazaScreen', plazaAnim, 'plaza-screen tower south face');
       var scr = new THREE.Mesh(new THREE.PlaneGeometry(11, 5.5), scrMat);
@@ -1270,6 +1426,8 @@ export function buildDistrict() {
          at the frame edge from the very street it faces). */
       var bbFrame = new THREE.Mesh(new THREE.BoxGeometry(9.6, 5.1, 0.3), trimMat);
       bbFrame.position.set(b.x, 4.0, b.z + b.d / 2 + 0.1); group.add(bbFrame);
+      /* JC-P4-03: solid box on the ARCADE face (y 1.45-6.55) — see plaza-screen-frame. */
+      bbFrame.name = 'billboard-frame'; solidMeshes.push(bbFrame);
       var bbMat = withMedia(new THREE.MeshBasicMaterial({ map: billboardTexture(), fog: false }), 'billboard', null, 'billboard ARCADE south face');
       var bb = new THREE.Mesh(new THREE.PlaneGeometry(9, 4.5), bbMat);
       bb.position.set(b.x, 4.0, b.z + b.d / 2 + 0.28);
@@ -1291,6 +1449,8 @@ export function buildDistrict() {
     var faceZ = pb.z + pb.d / 2;
     var pFrame = new THREE.Mesh(new THREE.BoxGeometry(8.6, 4.6, 0.25), trimMat);
     pFrame.position.set(pb.x, spec[3], faceZ + 0.12); group.add(pFrame);
+    /* JC-P4-03: solid box on a south face — see plaza-screen-frame. */
+    pFrame.name = spec[2] + '-frame'; solidMeshes.push(pFrame);
     var pMat = withMedia(new THREE.MeshBasicMaterial({ map: billboardTexture(), fog: false }), spec[1], null, 'poster ' + spec[2] + ' south face');
     var poster = new THREE.Mesh(new THREE.PlaneGeometry(8, 4), pMat);
     poster.position.set(pb.x, spec[3], faceZ + 0.28); poster.name = spec[2]; group.add(poster);
@@ -1663,9 +1823,13 @@ function buildCafe(group, solidMeshes) {
   /* counter */
   var counter = new THREE.Mesh(new THREE.BoxGeometry(4, 1.1, 1.6), mat('#7b2fbe', 0.7));
   counter.position.set(25.4, 0.55, 23.4); counter.castShadow = true; group.add(counter);
+  /* JC-P4-03: the counter is a solid box the low orbit camera can
+     enter (top y 1.18 vs camera floor 1.0) — register it + its top. */
+  counter.name = 'cafe-counter'; solidMeshes.push(counter);
   var counterTop = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.08, 1.8),
     new THREE.MeshStandardMaterial({ map: marbleTexture(), roughness: 0.35 }));
   counterTop.position.set(25.4, 1.14, 23.4); group.add(counterTop);
+  counterTop.name = 'cafe-counter-top'; solidMeshes.push(counterTop);
   /* tables + chairs */
   [[15.5, 17.5], [20, 19], [15.5, 22]].forEach(function (p) {
     var top = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.08, 16), mat('#ffffff', 0.5));
@@ -1686,6 +1850,10 @@ function buildCafe(group, solidMeshes) {
     var canopy = new THREE.Mesh(new THREE.ConeGeometry(1.35, 0.55, 8),
       new THREE.MeshStandardMaterial({ map: awningTexture('#ff5da2', '#ffffff'), roughness: 0.85 }));
     canopy.position.set(p[0], 2.95, p[1]); canopy.castShadow = true; group.add(canopy);
+    /* JC-P4-03: umbrella canopy (y 2.68-3.22) sits right at orbit-camera
+       height and the raycast never saw it — the camera clipped through
+       it into a pink/white void. Register it; the pole stays visual. */
+    canopy.name = 'cafe-umbrella-canopy'; solidMeshes.push(canopy);
     [[1.15, 0], [-1.15, 0]].forEach(function (o) {
       var ch = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.45, 0.45), mat('#ff5da2', 0.8));
       ch.position.set(p[0] + o[0], 0.22, p[1] + o[1]); ch.castShadow = true; group.add(ch);
@@ -1726,17 +1894,6 @@ export function poseAvatar(pivots, o) {
     if (pivots.shoulderL) pivots.shoulderL.rotation.x = -2.4;
     if (pivots.shoulderR) pivots.shoulderR.rotation.x = -2.4;
     if (pivots.spine) pivots.spine.rotation.x = 0.08;
-    return;
-  }
-  if (o.crouch) { /* T2: crouch / slide pose — deep knee bend, spine pitched */
-    if (pivots.thighL) pivots.thighL.rotation.x = -1.5;
-    if (pivots.thighR) pivots.thighR.rotation.x = -1.1;
-    if (pivots.kneeL) pivots.kneeL.rotation.x = 1.9;
-    if (pivots.kneeR) pivots.kneeR.rotation.x = 1.6;
-    if (pivots.shoulderL) pivots.shoulderL.rotation.x = -0.5;
-    if (pivots.shoulderR) pivots.shoulderR.rotation.x = -0.5;
-    if (pivots.spine) { pivots.spine.rotation.x = 0.38; pivots.spine.rotation.y = 0; }
-    if (pivots.head) pivots.head.rotation.x = -0.25;
     return;
   }
   if (pivots.thighL) pivots.thighL.rotation.x = swing;
@@ -1833,9 +1990,6 @@ export function applySaveDefaults(s) {
   s.sfxVolume = Math.min(1, Math.max(0, s.sfxVolume));
   s.musicVolume = Math.min(1, Math.max(0, s.musicVolume));
   if (['show', 'hide', 'clean'].indexOf(s.hudMode) < 0) s.hudMode = 'show';
-  /* Train 1: touch-controls settings — controls.js normalizeControls
-     re-validates the field values at init. */
-  if (!s.controls || typeof s.controls !== 'object') s.controls = { sens: 1, btnScale: 1, btnOpacity: 0.9, layout: true };
   if (typeof s.puppy !== 'boolean') s.puppy = false;
   if (!s.apartment || typeof s.apartment !== 'object') {
     /* same defaults as apartment.js DEFAULT_APARTMENT */
@@ -1945,7 +2099,21 @@ function setHudMode(mode, silent) {
   }
   return m;
 }
-function cycleHud() { return setHudMode(HudMode.cycleHudMode(G ? G.hudMode : 'show')); }
+/* JC-P4-03: U / eye button is a TOGGLE, not a 3-step cycle (play-test
+   #7 defect #11). The old cycle was show -> hide -> clean -> show, so
+   a restore press from 'hide' landed on 'clean' — the HUD stayed
+   invisible and the press read as dropped; only the next press
+   (clean -> show) restored it. The in-game toast already promised
+   otherwise ('HUD hidden — U or the eye button brings it back'), and
+   the touch help already documents clean as a Phone -> Settings
+   choice, so the toggle is the documented behaviour: show <-> hide,
+   clean -> show. Clean stays reachable via Phone Settings
+   (phone.js calls ctx.setHudMode directly). */
+export function nextHudMode(mode) {
+  var m = HudMode.normalizeHudMode(mode);
+  return m === 'show' ? 'hide' : 'show';
+}
+function cycleHud() { return setHudMode(nextHudMode(G ? G.hudMode : 'show')); }
 function setHudVisible(v) { return setHudMode(v ? 'show' : 'hide', true) === 'show'; }
 
 export function boot() {
@@ -2049,6 +2217,18 @@ export function boot() {
     if (!input.isTouch && !input.locked) { try { input.lockPointer(); } catch (e) { /* ignore */ } }
     resumeVideos(); /* JC-P3-05: a click is a gesture — resume any video the autoplay policy blocked at boot */
   });
+  /* JC-P4-03 (play-test #7 defect #9): the stage click was the ONLY
+     resume path, so a keyboard-first player (WASD + E, never clicking)
+     left an autoplay-blocked video paused for the whole session while
+     the procedural fallback ran — which reads as a slow slideshow with
+     no video motion. Any keydown or pointerdown anywhere (including
+     HUD-button clicks, which never reach the stage listener) now
+     resumes blocked videos. resumeVideos only plays paused videos,
+     so this is a no-op once playback is running. */
+  try {
+    document.addEventListener('keydown', resumeVideos);
+    document.addEventListener('pointerdown', resumeVideos);
+  } catch (e) { /* the stage click remains as the resume path */ }
 
   G = {
     renderer: renderer, scene: scene, camera: camera, jerica: jerica, pivots: pivots,
@@ -2061,15 +2241,6 @@ export function boot() {
 
   /* HUD wiring */
   el('hudBtn').addEventListener('click', function () { cycleHud(); });
-  /* Train 1: ⚙ Options button (in .hud--tr) — opens the phone straight
-     at the Settings tab when phone.js offers openSettings(). */
-  var _optionsBtn = el('optionsBtn');
-  if (_optionsBtn) _optionsBtn.addEventListener('click', function () {
-    try {
-      if (PhoneMod && typeof PhoneMod.openSettings === 'function') PhoneMod.openSettings();
-      else if (PhoneMod && typeof PhoneMod.openPhone === 'function') PhoneMod.openPhone();
-    } catch (e) { /* the phone is a bonus — never break boot wiring */ }
-  });
   setHudMode(G.hudMode, true);
   /* Clean-view restore: quick triple-tap anywhere on touch (touch
      pointers only — drags/mouse/fire can never trip it; see hud-mode.js). */
@@ -2251,13 +2422,6 @@ function initP306Modules() {
       ctx.registerUpdate(function (dt, t) { dad.update(dt, t); });
     }
   }
-  /* 6b. JC-OVERHAUL T3 weapons — AFTER dad: weapons.js sets ctx.weapons
-     in its own init (dad only consults it at fire time, so the order is
-     not load-critical). Self-registers its update (swap/reload timers +
-     the ADS camera override, which must run after the core positioned
-     the camera — module updates run last in step(), so it wins). */
-  var weapons = safeP3('weapons', function () { return WeaponsMod.init(ctx); });
-  if (weapons) ctx.modules.weapons = weapons;
   /* 7. webs + 8. climb (climb after webs is fine: webs re-resolves
      course anchors on every shot; climb draws the course orbs). */
   var webs = safeP3('webs', function () { return WebsMod.init(ctx); });
@@ -2280,8 +2444,27 @@ function initP306Modules() {
      shards, skateboard, and the Tower Light-Up event (which reads
      jeep + missions state and gifts the Crystal Board deck). All
      self-register their updates and fail soft. */
+  /* JC-P4-03 (play-test #7 defect #4): shops registers BEFORE missions
+     so its update sees the interact edge first. shops.js yields the
+     edge whenever a mission giver is nearer than the counter (nearest
+     prompt wins), so Pippa keeps E when she is the nearest prompt and
+     the café counter gets E when it is — the old order (missions
+     first) let Pippa eat every E press in the overlap zone around the
+     café door, and talkTo() answered with a toast instead of opening
+     the counter. DAD still registers first (step 6) and still wins
+     near DAD; tower/cars register after shops and are geometrically
+     disjoint from every shop counter (tower door ~38 m, jeep spawn
+     ~25 m from the nearest counter). */
+  var shops = safeP3('shops', function () { return ShopsMod.init(ctx); });
+  if (shops) { ctx.shops = shops; ctx.modules.shops = shops; }
   var missions = safeP3('missions', function () { return MissionsMod.init(ctx); });
-  if (missions) { ctx.missions = missions; ctx.modules.missions = missions; }
+  if (missions) {
+    ctx.missions = missions; ctx.modules.missions = missions;
+    /* JC-P4-03: publish the talk range so shops.js can arbitrate the
+       E press against mission givers without duplicating the number
+       (shops.js falls back to 2.8 when this is absent). */
+    try { ctx.missionTalkRange = MissionsMod.TALK_RANGE; } catch (e) { /* fallback in shops.js */ }
+  }
   var jeep = safeP3('jeep', function () { return JeepMod.init(ctx); });
   if (jeep) { ctx.jeep = jeep; ctx.modules.jeep = jeep; }
   var shards = safeP3('shards', function () { return ShardsMod.init(ctx); });
@@ -2316,19 +2499,14 @@ function initP306Modules() {
      quality/music state. */
   safeP3('phone', function () { return PhoneMod.init(ctx); });
   ctx.modules.phone = PhoneMod;
-  /* 10b. Train 1: controls — AFTER phone, so ctx.controls exists for
-     the phone's Settings → 🎮 Controls rows. Applies save.controls to
-     the live input config + touch layer and owns later changes. */
-  var controls = safeP3('controls', function () { return ControlsMod.init(ctx); });
-  if (controls) ctx.modules.controls = controls;
-  /* 11. JC-P4-02 Phase B — LIFE: shops, life missions, more pets,
-     tower interior. Each init is safeP3-wrapped like the rest, so
-     one failing module never takes the game down. Order matters:
-     shops before missions-life (missions poll shop purchases),
-     pets after puppy (pets.js yields the follow slot to the puppy
-     when the puppy is active), tower last (it only teleports). */
-  var shops = safeP3('shops', function () { return ShopsMod.init(ctx); });
-  if (shops) { ctx.shops = shops; ctx.modules.shops = shops; }
+  /* 11. JC-P4-02 Phase B — LIFE: life missions, more pets, tower
+     interior. Each init is safeP3-wrapped like the rest, so one
+     failing module never takes the game down. Order matters: shops
+     before missions-life (missions poll shop purchases) — shops itself
+     now registers in 9b, before missions (JC-P4-03 nearest-prompt
+     arbitration); pets after puppy (pets.js yields the follow slot to
+     the puppy when the puppy is active), tower last (it only
+     teleports). */
   var missionsLife = safeP3('missions-life', function () { return MissionsLifeMod.init(ctx); });
   if (missionsLife) { ctx.missionsLife = missionsLife; ctx.modules.missionsLife = missionsLife; }
   var pets = safeP3('pets', function () { return PetsMod.init(ctx); });
@@ -2433,27 +2611,9 @@ function step() {
     if (G.hudMode === 'clean') setHudMode('show', true);
   }
 
-  /* JC-OVERHAUL T2: CoD abilities — crouch + slide (math in
-     abilities.js). Slide: a fresh crouch press while sprinting fast on
-     the ground locks velocity along the run direction, decaying over
-     SLIDE_TIME. Crouch: hold (Ctrl/C, touch DOWN, pad B) to move at
-     half speed, low. Pad: A jump / B crouch / L3 sprint latch already
-     arrive via the input lib's standard mapping. */
-  var preSpeed = Math.sqrt(p.vx * p.vx + p.vz * p.vz);
-  if (typeof p.slideT !== 'number') { p.slideT = 0; p.slideDirX = 0; p.slideDirZ = 0; }
-  if (AbilitiesMod.slideShouldStart({ crouchEdge: !!st.crouch, sprint: !!(st.sprint || st.sprintTap), grounded: p.grounded, speed: preSpeed, sliding: p.slideT > 0 })) {
-    p.slideT = AbilitiesMod.SLIDE_TIME;
-    var _sl = preSpeed > 0.01 ? 1 / preSpeed : 0;
-    p.slideDirX = p.vx * _sl; p.slideDirZ = p.vz * _sl;
-  }
-  if (p.slideT > 0) p.slideT = Math.max(0, p.slideT - dt);
-  var sliding = p.slideT > 0;
-  var crouching = !sliding && !!st.crouchHeld && p.grounded && !G.cutsceneLock;
-  p.crouching = crouching; p.sliding = sliding;
-
   /* movement, camera-relative */
   var sprint = st.sprint || st.sprintTap;
-  var speed = (sprint ? 8.6 : 4.2) * (crouching ? AbilitiesMod.CROUCH_SPEED_MULT : 1);
+  var speed = sprint ? 8.6 : 4.2;
   var mx = st.moveX, my = st.moveY;
   var mlen = Math.sqrt(mx * mx + my * my);
   if (mlen > 1) { mx /= mlen; my /= mlen; }
@@ -2464,16 +2624,11 @@ function step() {
   var wx = sy * my - cy * mx;
   var wz = cy * my + sy * mx;
   var tx = wx * speed, tz = wz * speed;
-  if (sliding) { /* T2: during a slide the run direction owns the velocity */
-    var _ss = AbilitiesMod.slideSpeedAt(p.slideT);
-    tx = p.slideDirX * _ss; tz = p.slideDirZ * _ss;
-  }
   var accel = p.grounded ? 26 : 12;
   p.vx += (tx - p.vx) * Math.min(1, accel * dt);
   p.vz += (tz - p.vz) * Math.min(1, accel * dt);
 
-  /* jump + gravity (T2: jumping cancels a slide) */
-  if (st.jump && p.slideT > 0) p.slideT = 0;
+  /* jump + gravity */
   if (st.jump && p.grounded) { p.vy = 8.8; p.grounded = false; }
   p.vy -= 24 * dt;
   var fixed = movePlayer(p.x, p.z, p.vx, p.vz, dt, 0.35, G.colliders);
@@ -2494,35 +2649,25 @@ function step() {
   p.walkPhase += moving * dt * 1.9;
   G.jerica.position.set(p.x, p.y, p.z);
   G.jerica.rotation.y = p.heading;
-  poseAvatar(G.pivots, { phase: p.walkPhase, speedNorm: speedNorm, airborne: !p.grounded, sprint: sprint, t: t, crouch: crouching || sliding });
+  poseAvatar(G.pivots, { phase: p.walkPhase, speedNorm: speedNorm, airborne: !p.grounded, sprint: sprint, t: t });
 
-  /* camera: orbit behind Jerica, raycast-clamped out of buildings */
-  _target.x = p.x; _target.y = p.y + ((crouching || sliding) ? 1.05 : 1.5); _target.z = p.z;  var desired = cameraDesired(_target, G.cam.yaw, G.cam.pitch, G.cam.dist);
-  var dir = G.tmpV.set(desired.x - _target.x, desired.y - _target.y, desired.z - _target.z);
-  var len = dir.length();
-  var dist = G.cam.dist;
-  if (len > 0.01) {
-    dir.normalize();
-    G.raycaster.set(_target, dir);
-    G.raycaster.far = len;
-    var hits = G.raycaster.intersectObjects(G.solidMeshes, false);
-    if (hits.length) dist = Math.max(2.2, hits[0].distance - 0.4);
-  }
-  /* JC-P4-01: NaN-proof camera (see sanitizeCameraPos) + y floor 1.0
-     (was 0.6) + last-good snap-back. No input sequence may leave the
-     camera below y≈1 or the character off-screen. */
-  var finalPos = sanitizeCameraPos(cameraDesired(_target, G.cam.yaw, G.cam.pitch, dist), G._lastGoodCam);
-  var k = 1 - Math.exp(-14 * dt);
-  if (!isFinite(k)) k = 0.5;
-  G.camera.position.x += (finalPos.x - G.camera.position.x) * k;
-  G.camera.position.y += (Math.max(CAMERA_MIN_Y, finalPos.y) - G.camera.position.y) * k;
-  G.camera.position.z += (finalPos.z - G.camera.position.z) * k;
-  if (!isFinite(G.camera.position.x) || !isFinite(G.camera.position.y) || !isFinite(G.camera.position.z) || G.camera.position.y < CAMERA_MIN_Y) {
-    var _fb = G._lastGoodCam || { x: 0, y: 4, z: 34 };
-    G.camera.position.set(_fb.x, Math.max(CAMERA_MIN_Y, _fb.y), _fb.z);
-  } else {
-    G._lastGoodCam = { x: G.camera.position.x, y: G.camera.position.y, z: G.camera.position.z };
-  }
+  /* camera: orbit behind Jerica, raycast-clamped out of buildings
+     (JC-P4-03: computeCameraPosition — clamped desired distance,
+     re-clamped lerp, validated last-good; see its comment). */
+  _target.x = p.x; _target.y = p.y + 1.5; _target.z = p.z;
+  var _cam = computeCameraPosition({
+    target: _target, yaw: G.cam.yaw, pitch: G.cam.pitch, dist: G.cam.dist,
+    current: { x: G.camera.position.x, y: G.camera.position.y, z: G.camera.position.z },
+    lastGood: G._lastGoodCam || null, dt: dt,
+    raycast: function (origin, dir, far) {
+      G.raycaster.set(origin, dir);
+      G.raycaster.far = far;
+      var hits = G.raycaster.intersectObjects(G.solidMeshes, false);
+      return hits.length ? hits[0].distance : null;
+    }
+  });
+  G.camera.position.set(_cam.pos.x, _cam.pos.y, _cam.pos.z);
+  if (_cam.lastGood) G._lastGoodCam = _cam.lastGood;
   G.camera.lookAt(_target.x, _target.y, _target.z);
 
   /* JC-P4-01: one-time door hint when the player reaches the north

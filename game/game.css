@@ -48,6 +48,15 @@ body.playing .site-header, body.playing .site-footer, body.playing #start { disp
 .hbtn { background: rgba(8, 11, 22, .78); color: #f4f8ff; border: 2px solid #00f5ff; border-radius: 999px; padding: .45rem .9rem; font: 800 .9rem system-ui, sans-serif; cursor: pointer; backdrop-filter: blur(3px); }
 .hbtn--exit { border-color: #ff365e; }
 .hudbtn { position: absolute; z-index: 30; top: 3.4rem; right: .75rem; }
+/* JC-P4-03 (HUD fix, play-test #7 defect #1): #hudBtn, #jerica-phonebtn
+   and #jerica-friendsbtn ALL carried class .hudbtn, so all three
+   stacked at the exact same spot (top 3.4rem, right .75rem) and only
+   the last-painted (📱) was clickable. Distinct tops, 3.2rem apart —
+   the 3.4rem slot stays the eye button. Buttons are ~36px tall, so
+   the 51px pitch leaves a ~15px gap. */
+#hudBtn { top: 3.4rem; }
+#jerica-phonebtn { top: 6.6rem; }
+#jerica-friendsbtn { top: 9.8rem; }
 #hint span { background: rgba(8, 11, 22, .6); color: #dfe9ff; border-radius: 999px; padding: .3rem .8rem; font-size: .85rem; white-space: nowrap; }
 #hint kbd, .panel kbd { background: #1b2340; border: 1px solid #4a5a8a; border-bottom-width: 2px; border-radius: 4px; padding: 0 .3rem; font: 700 .85em system-ui, sans-serif; }
 
@@ -68,7 +77,20 @@ body.playing .site-header, body.playing .site-footer, body.playing #start { disp
 #touch .tbtn { pointer-events: auto; }
 @media (pointer: coarse) {
   #hint { display: none; }
-  .hudbtn { top: auto; bottom: .75rem; right: .75rem; }
+  .hudbtn { top: auto; right: .75rem; }
+  /* JC-P4-03 (HUD fix): same top-to-bottom order as desktop (👁 📱 👥),
+     bottom-anchored — and HIGH, not at bottom .75rem. The bottom-right
+     corner is owned by the 🏠 Decorate toggle (body-level, z-60,
+     bottom 12..64px) and the touch wheel (from the viewport bottom:
+     tFire 80..176px, tJump 198..266px, tGadget 282..338px). The
+     binding constraint is tGadget, not tJump: the lowest slot
+     (21.8rem = 349px) clears it by ~11px. A plain .75 / 3.95 /
+     7.15rem stack would sit under Decorate and across tFire — and
+     the first 17.5rem draft of this stack still crossed tGadget,
+     which the harness caught. See NOTES.md. */
+  #jerica-friendsbtn { bottom: 21.8rem; }
+  #jerica-phonebtn { bottom: 25.0rem; }
+  #hudBtn { bottom: 28.2rem; }
   .objective { max-width: 62vw; font-size: .9rem; }
 }
 
@@ -84,31 +106,9 @@ body.hud-clean #jerica-shop, body.hud-clean #jerica-customize,
 body.hud-clean #apt-decorate, body.hud-clean #apt-decorate-toggle,
 body.hud-clean #dadHud, body.hud-clean #dadPrompt,
 body.hud-clean #puppyBubble, body.hud-clean #webBtn,
-body.hud-clean #dadFireBtn,
+body.hud-clean #dadFireBtn, body.hud-clean #boardBtn,
 body.hud-clean #jerica-shopbtn, body.hud-clean #jerica-coins,
 body.hud-clean #jerica-customizebtn { display: none !important; }
-
-/* ---- JC-OVERHAUL T3: paintball weapons chip + ADS overlays ----
-   #wxChip lives inside #hud (hidden in clean view by the
-   body.hud-clean #app > :not(.panel) rule above, since #hud itself is
-   a direct #app child); the explicit rules below also cover Hidden
-   mode (.hud--hidden sits on #hud) and name the overlays directly.
-   #wxReticle / #wxScope are direct #app children, so the clean rule
-   covers them too — these rules are belt-and-braces, and weapons.js
-   additionally gates their visibility in JS on hudMode !== 'clean'. */
-#wxChip { position: absolute; left: .75rem; bottom: .75rem; z-index: 20; background: rgba(8, 11, 22, .78); border: 2px solid #2d9bff; color: #eaf6ff; border-radius: 12px; padding: .4rem .7rem; font: 800 .9rem system-ui, sans-serif; pointer-events: none; backdrop-filter: blur(3px); }
-#wxChip .wxChip__hint { font-size: .72rem; font-weight: 700; color: #b9c4e8; margin-top: .15rem; }
-.hud--hidden #wxChip { display: none; }
-body.hud-clean #wxChip, body.hud-clean #wxReticle, body.hud-clean #wxScope { display: none !important; }
-#wxReticle { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; transform: translate(-50%, -50%); z-index: 18; pointer-events: none; }
-#wxReticle::before, #wxReticle::after { content: ''; position: absolute; background: rgba(255, 255, 255, .92); box-shadow: 0 0 3px rgba(0, 0, 0, .8); }
-#wxReticle::before { left: 50%; top: 0; width: 2px; height: 100%; transform: translateX(-50%); }
-#wxReticle::after { top: 50%; left: 0; height: 2px; width: 100%; transform: translateY(-50%); }
-#wxReticle .wxReticle__dot { position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; border-radius: 50%; background: #ff2d78; transform: translate(-50%, -50%); box-shadow: 0 0 4px rgba(0, 0, 0, .8); }
-#wxScope { position: absolute; inset: 0; z-index: 18; pointer-events: none; background: radial-gradient(circle at center, transparent 0, transparent 26vmin, rgba(0, 0, 0, .97) 27vmin); }
-#wxScope::before, #wxScope::after { content: ''; position: absolute; background: rgba(10, 10, 14, .85); }
-#wxScope::before { left: 50%; top: 0; width: 2px; height: 100%; transform: translateX(-50%); }
-#wxScope::after { top: 50%; left: 0; height: 2px; width: 100%; transform: translateY(-50%); }
 
 /* ---- JC-P4-02 Job 1a (dialog fix): dialog styles live HERE ---- */
 /* ROOT CAUSE: the Shop / Dress Up / Phone dialogs used to get ALL of
@@ -156,7 +156,10 @@ border:1px solid #8ef1ff;background:#12303c;color:#dffaff;font-size:15px;font-we
 #jerica-phone canvas{width:100%;height:auto;display:block;border-radius:12px;border:1px solid #3a3a5e;background:#0a0a1a}
 #jerica-phone .ph-legend{font-size:13px;color:#aab3d6;margin-top:8px}
 #jerica-phone .ph-legend b{color:#f4f8ff}
-#jerica-phonebtn{margin-left:6px}
+/* JC-P4-03: deleted the old margin-left rule on #jerica-phonebtn — it
+   was spacing for the button's old home in the .hud--tr flex row. The
+   button is absolutely positioned now, so the margin only shoved it
+   6px left of the other two .hudbtn buttons. */
 @media (max-width:640px){#jerica-phone{right:8px;left:8px;width:auto;top:auto;bottom:10px;transform:translateY(8px);max-height:72vh}
 #jerica-phone.open{transform:translateY(0)}}
 

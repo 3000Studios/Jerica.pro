@@ -315,9 +315,13 @@ export function init(ctx) {
         if (host) host.appendChild(hudEl);
         promptEl = document.createElement('div');
         promptEl.id = 'dadPrompt';
-        promptEl.style.cssText = 'position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:20;display:none;background:rgba(10,16,34,.85);color:#fff;border:1px solid #ffd21f;border-radius:999px;padding:8px 16px;font:600 15px/1.4 system-ui,sans-serif;pointer-events:none';
+        promptEl.style.cssText = 'position:absolute;left:50%;bottom:96px;transform:translateX(-50%);z-index:20;display:none;background:rgba(10,16,34,.85);color:#fff;border:1px solid #ffd21f;border-radius:999px;padding:8px 16px;font:600 15px/1.4 system-ui,sans-serif;pointer-events:none';
         promptEl.textContent = '💬 Talk to DAD — press E / tap USE';
-        document.body.appendChild(promptEl);
+        /* JC-P4-03: prompt lives inside #app (same bug class as the HUD
+           buttons) — body-level z-20 sat UNDER the opaque z-40 #game
+           shell, so the prompt never painted. Inside #app it is above
+           the canvas and below the z-40 help panel. */
+        (document.getElementById('app') || document.body).appendChild(promptEl);
       } catch (e) { hudEl = null; promptEl = null; }
     }
 
@@ -352,7 +356,13 @@ export function init(ctx) {
        clicks + a 14 s hold fired nothing). This button calls fire()
        directly: pointerdown shoots at once, holding repeats through
        the normal 0.18 s cooldown. Touch devices keep the native tFire
-       wheel button (created by jadon-input.js), so no duplicate. */
+       wheel button (created by jadon-input.js), so no duplicate.
+       JC-P4-03 (HUD fix, play-test #7 defect #1): this button was
+       body-level `position:fixed; z-index:26` — below the z-40 .game
+       shell, so it was invisible and unclickable. It now lives inside
+       #app (`position:absolute`, same screen spot, z-index 30: above
+       the canvas + touch layer, below the .panel dialogs at z-40 and
+       the body-level z-60 dialogs). */
     var fireBtnEl = null;
     if (hasDom && !(G && G.input && G.input.isTouch)) {
       try {
@@ -361,7 +371,7 @@ export function init(ctx) {
         fireBtnEl.id = 'dadFireBtn';
         fireBtnEl.textContent = '🎨 FIRE';
         fireBtnEl.setAttribute('aria-label', 'Shoot a paintball (no mouse capture needed)');
-        fireBtnEl.style.cssText = 'position:fixed;left:14px;top:270px;z-index:26;width:64px;height:64px;' +
+        fireBtnEl.style.cssText = 'position:absolute;left:14px;top:270px;z-index:30;width:64px;height:64px;' +
           'border-radius:50%;border:2px solid rgba(255,210,31,.9);background:rgba(60,30,10,.72);' +
           'color:#ffe9a8;font:800 12px/1.1 system-ui,sans-serif;cursor:pointer;' +
           'touch-action:none;user-select:none;-webkit-user-select:none;';
@@ -375,7 +385,8 @@ export function init(ctx) {
         fireBtnEl.addEventListener('pointerup', releaseBtn);
         fireBtnEl.addEventListener('pointercancel', releaseBtn);
         fireBtnEl.addEventListener('pointerleave', releaseBtn);
-        document.body.appendChild(fireBtnEl);
+        var host = document.getElementById('app') || document.body;
+        if (host) host.appendChild(fireBtnEl);
       } catch (e) { fireBtnEl = null; }
     }
 
@@ -512,19 +523,7 @@ export function init(ctx) {
     /* --- paintballs (Jadon's aim + shoot, adapted) --- */
     function fire() {
       if (S.shotCd > 0) return false;
-      /* JC-OVERHAUL T3: weapons module (game/weapons.js) owns the mag
-         bookkeeping when present. tryShot() is consulted ONCE per
-         trigger pull: a null return is a veto (swapping / reloading /
-         empty mag — weapons already gave the feedback), a params
-         object describes a multi-pellet shot off the current mag, and
-         the shared pool is NOT decremented (the mag was). When the
-         module is absent the legacy path below runs byte-for-byte. */
-      var fp = null, hasW = false;
-      try {
-        if (ctx.weapons && typeof ctx.weapons.tryShot === 'function') { hasW = true; fp = ctx.weapons.tryShot(); }
-      } catch (e) { hasW = false; }
-      if (hasW && !fp) return false;
-      if (!hasW && save.paintballs <= 0) {
+      if (save.paintballs <= 0) {
         if (S.outToastT <= 0) {
           say('Out of paintballs! DAD brings more every 5 minutes. 🎨');
           S.outToastT = 3;
@@ -532,59 +531,26 @@ export function init(ctx) {
         return false;
       }
       if (!G || !G.camera) return false;
-      S.shotCd = hasW ? fp.interval : DAD_CONFIG.SHOT_COOLDOWN;
-      if (!hasW) save.paintballs -= 1;
+      S.shotCd = DAD_CONFIG.SHOT_COOLDOWN;
+      save.paintballs -= 1;
       play('shoot');
       refreshHud();
       var pp = playerPos();
       G.camera.getWorldDirection(tmpDir);
-      if (hasW) {
-        /* spawn fp.pellets projectiles: the camera direction jittered
-           per pellet inside the weapon's spread cone (orthonormal
-           basis around the aim direction), each carrying its own
-           gravity + splat radius for stepProjectiles/addSplat. */
-        var baseDir = tmpDir.clone();
-        var upRef = Math.abs(baseDir.y) > 0.9 ? new T.Vector3(1, 0, 0) : new T.Vector3(0, 1, 0);
-        var axisA = new T.Vector3().crossVectors(baseDir, upRef).normalize();
-        var axisB = new T.Vector3().crossVectors(axisA, baseDir).normalize();
-        for (var pi = 0; pi < fp.pellets; pi++) {
-          var pdir = baseDir.clone()
-            .addScaledVector(axisA, (Math.random() * 2 - 1) * fp.spread)
-            .addScaledVector(axisB, (Math.random() * 2 - 1) * fp.spread)
-            .normalize();
-          var pball = new T.Mesh(
-            new T.SphereGeometry(0.09, 10, 8),
-            new T.MeshBasicMaterial({ color: new T.Color(SPLAT_COLORS[S.splatCount % SPLAT_COLORS.length]) })
-          );
-          pball.position.set(pp.x, (pp.y || 0) + 1.4, pp.z);
-          pball.castShadow = false;
-          if (scene) scene.add(pball);
-          S.projectiles.push({
-            mesh: pball,
-            vel: new T.Vector3(pdir.x * fp.speed, pdir.y * fp.speed, pdir.z * fp.speed),
-            life: fp.range / fp.speed,
-            color: SPLAT_COLORS[S.splatCount % SPLAT_COLORS.length],
-            grav: fp.gravity,
-            splatR: fp.splatR
-          });
-          S.splatCount += 1;
-        }
-      } else {
-        var ball = new T.Mesh(
-          new T.SphereGeometry(0.09, 10, 8),
-          new T.MeshBasicMaterial({ color: new T.Color(SPLAT_COLORS[S.splatCount % SPLAT_COLORS.length]) })
-        );
-        ball.position.set(pp.x, (pp.y || 0) + 1.4, pp.z);
-        ball.castShadow = false;
-        if (scene) scene.add(ball);
-        S.projectiles.push({
-          mesh: ball,
-          vel: new T.Vector3(tmpDir.x * DAD_CONFIG.SHOT_SPEED, tmpDir.y * DAD_CONFIG.SHOT_SPEED, tmpDir.z * DAD_CONFIG.SHOT_SPEED),
-          life: 2.5,
-          color: SPLAT_COLORS[S.splatCount % SPLAT_COLORS.length]
-        });
-        S.splatCount += 1;
-      }
+      var ball = new T.Mesh(
+        new T.SphereGeometry(0.09, 10, 8),
+        new T.MeshBasicMaterial({ color: new T.Color(SPLAT_COLORS[S.splatCount % SPLAT_COLORS.length]) })
+      );
+      ball.position.set(pp.x, (pp.y || 0) + 1.4, pp.z);
+      ball.castShadow = false;
+      if (scene) scene.add(ball);
+      S.projectiles.push({
+        mesh: ball,
+        vel: new T.Vector3(tmpDir.x * DAD_CONFIG.SHOT_SPEED, tmpDir.y * DAD_CONFIG.SHOT_SPEED, tmpDir.z * DAD_CONFIG.SHOT_SPEED),
+        life: 2.5,
+        color: SPLAT_COLORS[S.splatCount % SPLAT_COLORS.length]
+      });
+      S.splatCount += 1;
       /* JC-P4-02 Phase B EDIT 4: a paintball dismisses the ACTIVE kitten/parrot
          too (same rule as the puppy — shoot it and it scampers off). */
       try {
@@ -595,9 +561,9 @@ export function init(ctx) {
       } catch (e) { /* pets optional */ }
       return true;
     }
-    function addSplat(point, normal, color, radius) {
+    function addSplat(point, normal, color) {
       var m = new T.Mesh(
-        new T.CircleGeometry((typeof radius === 'number' && radius > 0) ? radius : 0.22, 12),
+        new T.CircleGeometry(0.22, 12),
         new T.MeshBasicMaterial({ color: new T.Color(color), polygonOffset: true, polygonOffsetFactor: -2, transparent: true, opacity: 0.95 })
       );
       m.position.copy(point).addScaledVector(normal, 0.02);
@@ -619,7 +585,7 @@ export function init(ctx) {
         var pr = S.projectiles[i];
         pr.life -= dt;
         var prev = pr.mesh.position.clone();
-        pr.vel.y -= (typeof pr.grav === 'number' ? pr.grav : DAD_CONFIG.SHOT_GRAVITY) * dt;
+        pr.vel.y -= DAD_CONFIG.SHOT_GRAVITY * dt;
         pr.mesh.position.addScaledVector(pr.vel, dt);
         var hit = null, hitNormal = null;
         var stepLen = pr.vel.length() * dt;
@@ -640,7 +606,7 @@ export function init(ctx) {
           hitNormal = new T.Vector3(0, 1, 0);
         }
         if (hit) {
-          addSplat(hit, hitNormal, pr.color, pr.splatR);
+          addSplat(hit, hitNormal, pr.color);
           if (scene) scene.remove(pr.mesh);
           S.projectiles.splice(i, 1);
         } else if (pr.life <= 0) {
@@ -709,11 +675,15 @@ export function init(ctx) {
         } else {
           poseStanding(t);
         }
-        /* talk prompt + E / USE edge (consumed so it cannot double-fire) */
+        /* talk prompt + E / USE edge (consumed so it cannot double-fire).
+           JC-P4-03: only consume the edge when a talk can actually
+           happen — while DAD is dancing the prompt is hidden, so an E
+           pressed then belongs to another module (shop / car / tower)
+           and must not be swallowed here. */
         var pp = playerPos();
         var near = dist2(pp.x, pp.z, dadGroup.position.x, dadGroup.position.z) <= DAD_CONFIG.TALK_RANGE;
         if (promptEl) promptEl.style.display = near && S.danceT <= 0 ? 'block' : 'none';
-        if (near && st && st.interact) { st.interact = false; talk(); }
+        if (near && S.danceT <= 0 && st && st.interact) { st.interact = false; talk(); }
         if (S.parkedT <= 0 && S.danceT <= 0) startLeaving();
       } else if (S.phase === 'leaving') {
         truckGroup.position.x -= DAD_CONFIG.TRUCK_SPEED * dt;
