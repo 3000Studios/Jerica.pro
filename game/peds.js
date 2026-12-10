@@ -27,6 +27,7 @@
    init self-registers update() via ctx.registerUpdate — do NOT register
    it a second time in the hook. $0. */
 import { buildPerson } from '/lib/jadon/jadon-characters.js';
+import { residentProfile, dialogueFor, reactionFor, canGreet } from './residents.js';
 
 /* ---------------- shared city grid (Phase A, all workers agree) -------- */
 export var ROAD_HALF = 10;        /* roads are 20 m wide */
@@ -169,7 +170,8 @@ function makeWalker(scene, loop, seed, stagger) {
     speed: 1.0 + rng() * 0.5,          /* 1-1.5 m/s */
     phase: rng() * Math.PI * 2,
     heading: loop.segs[seg].heading,
-    standing: false, seed: seed
+    standing: false, seed: seed, profile: residentProfile(seed),
+    pauseT: 0, lastGreetMs: 0, talkTurn: 0, dodgeX: 0, dodgeZ: 0
   };
 }
 
@@ -185,7 +187,8 @@ function makeChatter(scene, spot, seed, which) {
   return {
     group: group, pivots: pivots, hipY: pivots.hips ? pivots.hips.position.y : 0,
     loop: null, seg: 0, segS: 0, speed: 0, phase: 0,
-    heading: group.rotation.y, standing: true, seed: seed
+    heading: group.rotation.y, standing: true, seed: seed, profile: residentProfile(seed),
+    pauseT: 0, lastGreetMs: 0, talkTurn: 0, dodgeX: 0, dodgeZ: 0
   };
 }
 
@@ -250,7 +253,7 @@ export function init(ctx) {
       peds.push(makeChatter(scene, CHAT_SPOTS[i], seed++, 0));
       peds.push(makeChatter(scene, CHAT_SPOTS[i], seed++, 1));
     }
-    state = { peds: peds, loops: loops, plaza: plaza };
+    state = { peds: peds, loops: loops, plaza: plaza, ctx: ctx, lastGlobalGreetMs: 0 };
     if (typeof ctx.registerUpdate === 'function') {
       try { ctx.registerUpdate(update); } catch (e) { /* hook registers instead */ }
     }
@@ -271,9 +274,50 @@ export function update(dt, t) {
   if (dt > 0.1) dt = 0.1;
   var peds = state.peds;
   var i, ped, loop, seg;
+  var player = (state.ctx && state.ctx.G) ? state.ctx.G.player : null;
+  var nowMs = Date.now();
   for (i = 0; i < peds.length; i++) {
     ped = peds[i];
-    if (ped.standing) { poseIdle(ped, t || 0); continue; }
+    /* Residents react to Jerica: greet (pause + face + line) in friendly
+       range, step aside when she is about to walk through them. */
+    if (player && isFinite(player.x) && isFinite(player.z)) {
+      var dx = ped.group.position.x - player.x;
+      var dz = ped.group.position.z - player.z;
+      var dist = Math.sqrt(dx * dx + dz * dz);
+      var pSpeed = Math.sqrt((player.vx || 0) * (player.vx || 0) + (player.vz || 0) * (player.vz || 0));
+      var react = reactionFor(ped.seed, dist, pSpeed).action;
+      if (react === 'step-aside' && dist > 0.01) {
+        ped.dodgeX = (dx / dist) * 0.9;
+        ped.dodgeZ = (dz / dist) * 0.9;
+        if (canGreet(nowMs, ped.lastGreetMs, state.lastGlobalGreetMs) && state.ctx.toast) {
+          state.ctx.toast('💬 ' + ped.profile.name + ': "' + dialogueFor(ped.seed, 'startled', ped.talkTurn++) + '"', 2600);
+          ped.lastGreetMs = nowMs; state.lastGlobalGreetMs = nowMs;
+        }
+      } else if (react === 'greet' && canGreet(nowMs, ped.lastGreetMs, state.lastGlobalGreetMs)) {
+        ped.pauseT = 2.4;
+        ped.heading = Math.atan2(player.x - ped.group.position.x, player.z - ped.group.position.z);
+        ped.group.rotation.y = ped.heading;
+        if (state.ctx.toast) {
+          var situation = (ped.talkTurn % 3 === 2) ? 'hint' : 'greet';
+          state.ctx.toast('💬 ' + ped.profile.name + ' (' + ped.profile.role + '): "' + dialogueFor(ped.seed, situation, ped.talkTurn++) + '"', 3600);
+        }
+        ped.lastGreetMs = nowMs; state.lastGlobalGreetMs = nowMs;
+      }
+    }
+    ped.dodgeX *= Math.max(0, 1 - 2.2 * dt);
+    ped.dodgeZ *= Math.max(0, 1 - 2.2 * dt);
+    if (ped.pauseT > 0) {
+      ped.pauseT -= dt;
+      ped.group.position.x += ped.dodgeX * dt * 2;
+      ped.group.position.z += ped.dodgeZ * dt * 2;
+      poseIdle(ped, t || 0);
+      continue;
+    }
+    if (ped.standing) {
+      ped.group.position.x += ped.dodgeX * dt * 2;
+      ped.group.position.z += ped.dodgeZ * dt * 2;
+      poseIdle(ped, t || 0); continue;
+    }
     loop = ped.loop;
     ped.segS += ped.speed * dt;
     while (ped.segS >= loop.segs[ped.seg].len) {
@@ -282,9 +326,9 @@ export function update(dt, t) {
     }
     seg = loop.segs[ped.seg];
     ped.group.position.set(
-      seg.x1 + seg.dx * ped.segS,
+      seg.x1 + seg.dx * ped.segS + ped.dodgeX,
       Math.abs(Math.sin(ped.phase)) * 0.035,
-      seg.z1 + seg.dz * ped.segS
+      seg.z1 + seg.dz * ped.segS + ped.dodgeZ
     );
     /* gentle turn toward the segment heading */
     var diff = wrapAngle(seg.heading - ped.heading);
