@@ -82,8 +82,59 @@ function noopApi() {
     tryShot: function () { return null; },
     magOf: function () { return 0; },
     currentId: function () { return 'marker'; },
-    isAds: function () { return false; }
+    isAds: function () { return false; },
+    state: function () {
+      return { current: 'marker', mag: 0, pool: 0, reloading: false,
+               reloadT: 0, swapT: 0, swapCount: 0, reloadCount: 0, ads: false };
+    }
   };
+}
+
+/* Shared weapon model builder (world model, ADS viewmodel, and the
+   FPS module's viewmodel all use the same silhouettes). */
+export function buildWeaponModel(T, w, scale) {
+  var g = new T.Group();
+  function mat(color, rough) {
+    return new T.MeshStandardMaterial({ color: new T.Color(color), roughness: rough == null ? 0.55 : rough, metalness: 0.15 });
+  }
+  function box(bw, bh, bd, color, x, y, z) {
+    var m = new T.Mesh(new T.BoxGeometry(bw, bh, bd), mat(color));
+    m.position.set(x, y, z); g.add(m); return m;
+  }
+  function barrel(len, r, x, y, z) {
+    var m = new T.Mesh(new T.CylinderGeometry(r, r, len, 10), mat('#23232e', 0.4));
+    m.rotation.x = Math.PI / 2;
+    m.position.set(x, y, z); g.add(m); return m;
+  }
+  var accent = w.color, body = '#2b2f3a';
+  if (w.id === 'shotgun') {
+    box(0.09, 0.11, 0.42, body, 0, 0, -0.08);
+    barrel(0.44, 0.026, -0.028, 0.028, -0.48);
+    barrel(0.44, 0.026, 0.028, 0.028, -0.48);
+    box(0.07, 0.06, 0.16, accent, 0, -0.055, -0.34);
+    box(0.012, 0.05, 0.012, accent, 0, 0.085, -0.66);
+  } else if (w.id === 'pistol') {
+    box(0.06, 0.09, 0.24, body, 0, 0, -0.05);
+    barrel(0.2, 0.02, 0, 0.03, -0.26);
+    box(0.05, 0.12, 0.07, accent, 0, -0.09, 0.03);
+    box(0.01, 0.04, 0.01, accent, 0, 0.065, -0.34);
+  } else if (w.id === 'sniper') {
+    box(0.07, 0.09, 0.5, body, 0, 0, -0.05);
+    barrel(0.62, 0.016, 0, 0.02, -0.72);
+    var scope = new T.Mesh(new T.CylinderGeometry(0.028, 0.028, 0.2, 10), mat(accent, 0.35));
+    scope.rotation.x = Math.PI / 2; scope.position.set(0, 0.085, -0.12); g.add(scope);
+    box(0.05, 0.14, 0.06, body, 0, -0.1, 0.12);
+    box(0.012, 0.045, 0.012, accent, 0, 0.055, -1.0);
+  } else {
+    box(0.08, 0.1, 0.36, body, 0, 0, -0.06);
+    barrel(0.36, 0.02, 0, 0.025, -0.4);
+    var hop = new T.Mesh(new T.SphereGeometry(0.055, 10, 8), mat(accent, 0.6));
+    hop.position.set(0, 0.1, -0.12); g.add(hop);
+    box(0.055, 0.11, 0.06, accent, 0, -0.09, 0.02);
+    box(0.011, 0.045, 0.011, accent, 0, 0.07, -0.55);
+  }
+  g.scale.setScalar(scale || 1);
+  return g;
 }
 
 export function init(ctx) {
@@ -124,7 +175,7 @@ export function init(ctx) {
       swapT: 0,
       reloading: false,
       reloadT: 0,
-      ads: false,
+      ads: false, swapCount: 0, reloadCount: 0,
       fov: (G.camera && typeof G.camera.fov === 'number') ? G.camera.fov : 64,
       lastChip: ''
     };
@@ -162,6 +213,7 @@ export function init(ctx) {
       if (magOf(w.id) >= w.magSize) return false;
       if (pool() <= 0) { say('Out of paint! DAD brings more every visit 🎨'); return false; }
       S.reloading = true;
+      S.reloadCount++;
       S.reloadT = w.reloadTime;
       say('Reloading…');
       click();
@@ -186,6 +238,7 @@ export function init(ctx) {
       S.current = id;
       save.weapons.current = id;
       S.swapT = SWAP_TIME;
+      S.swapCount++;
       S.reloading = false; S.reloadT = 0; /* a swap cancels a reload */
       say('🔫 ' + current().name);
       click();
@@ -201,6 +254,7 @@ export function init(ctx) {
       if (magOf(w.id) <= 0) { startReload(); return null; }
       save.weapons.mags[w.id] = magOf(w.id) - 1;
       return {
+        id: w.id, name: w.name, magAfter: magOf(w.id), pool: pool(),
         interval: w.interval,
         pellets: w.pellets,
         spread: effectiveSpread(w, adsNow()),
@@ -223,7 +277,7 @@ export function init(ctx) {
         main.className = 'wxChip__main';
         var hint = document.createElement('div');
         hint.className = 'wxChip__hint';
-        hint.textContent = 'RB swap · R reload · LT aim';
+        hint.textContent = 'LT/RT/RB equip · R reload · J/K holster';
         chipEl.appendChild(main);
         chipEl.appendChild(hint);
         chipEl._main = main;
@@ -264,50 +318,7 @@ export function init(ctx) {
        accent colour each. All guarded: a model failure must never
        break the module. */
     var vmRoot = null, worldRoot = null, vmById = {}, worldById = {};
-    function buildModel(w, scale) {
-      var g = new T.Group();
-      function mat(color, rough) {
-        return new T.MeshStandardMaterial({ color: new T.Color(color), roughness: rough == null ? 0.55 : rough, metalness: 0.15 });
-      }
-      function box(bw, bh, bd, color, x, y, z) {
-        var m = new T.Mesh(new T.BoxGeometry(bw, bh, bd), mat(color));
-        m.position.set(x, y, z); g.add(m); return m;
-      }
-      function barrel(len, r, x, y, z) {
-        var m = new T.Mesh(new T.CylinderGeometry(r, r, len, 10), mat('#23232e', 0.4));
-        m.rotation.x = Math.PI / 2;
-        m.position.set(x, y, z); g.add(m); return m;
-      }
-      var accent = w.color, body = '#2b2f3a';
-      if (w.id === 'shotgun') {
-        box(0.09, 0.11, 0.42, body, 0, 0, -0.08);                    /* receiver */
-        barrel(0.44, 0.026, -0.028, 0.028, -0.48);                  /* twin barrels */
-        barrel(0.44, 0.026, 0.028, 0.028, -0.48);
-        box(0.07, 0.06, 0.16, accent, 0, -0.055, -0.34);            /* pump grip */
-        box(0.012, 0.05, 0.012, accent, 0, 0.085, -0.66);           /* bead sight */
-      } else if (w.id === 'pistol') {
-        box(0.06, 0.09, 0.24, body, 0, 0, -0.05);
-        barrel(0.2, 0.02, 0, 0.03, -0.26);
-        box(0.05, 0.12, 0.07, accent, 0, -0.09, 0.03);              /* grip */
-        box(0.01, 0.04, 0.01, accent, 0, 0.065, -0.34);             /* sight post */
-      } else if (w.id === 'sniper') {
-        box(0.07, 0.09, 0.5, body, 0, 0, -0.05);
-        barrel(0.62, 0.016, 0, 0.02, -0.72);                        /* long barrel */
-        var scope = new T.Mesh(new T.CylinderGeometry(0.028, 0.028, 0.2, 10), mat(accent, 0.35));
-        scope.rotation.x = Math.PI / 2; scope.position.set(0, 0.085, -0.12); g.add(scope);
-        box(0.05, 0.14, 0.06, body, 0, -0.1, 0.12);                 /* stock grip */
-        box(0.012, 0.045, 0.012, accent, 0, 0.055, -1.0);           /* muzzle post */
-      } else { /* marker */
-        box(0.08, 0.1, 0.36, body, 0, 0, -0.06);
-        barrel(0.36, 0.02, 0, 0.025, -0.4);
-        var hop = new T.Mesh(new T.SphereGeometry(0.055, 10, 8), mat(accent, 0.6));
-        hop.position.set(0, 0.1, -0.12); g.add(hop);                /* paint hopper */
-        box(0.055, 0.11, 0.06, accent, 0, -0.09, 0.02);             /* grip */
-        box(0.011, 0.045, 0.011, accent, 0, 0.07, -0.55);           /* sight post */
-      }
-      g.scale.setScalar(scale || 1);
-      return g;
-    }
+    function buildModel(w, scale) { return buildWeaponModel(T, w, scale); }
     function refreshModels() {
       WEAPONS.forEach(function (w) {
         if (vmById[w.id]) vmById[w.id].visible = (w.id === S.current);
@@ -438,8 +449,19 @@ export function init(ctx) {
     var api = {
       tryShot: tryShot,
       magOf: magOf,
+      poolOf: pool,
       currentId: function () { return S.current; },
       isAds: function () { return S.ads; },
+      isReloading: function () { return S.reloading; },
+      isSwapping: function () { return S.swapT > 0; },
+      state: function () {
+        return {
+          current: S.current, mag: magOf(S.current), pool: pool(),
+          reloading: S.reloading, reloadT: Math.max(0, S.reloadT),
+          swapT: Math.max(0, S.swapT), swapCount: S.swapCount,
+          reloadCount: S.reloadCount, ads: S.ads
+        };
+      },
       update: update
     };
     ctx.weapons = api;

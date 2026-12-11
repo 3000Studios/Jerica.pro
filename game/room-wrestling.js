@@ -26,7 +26,7 @@
 import {
   frameFromState, createBuffer, bufferPress, bufferConsume,
   createContextStack, loadSettings, playHaptic
-} from './input-layer.js';
+} from './input-layer.js?v=21';
 import { residentProfile } from './residents.js';
 /* buildPerson is dynamic-imported in init(): its module graph uses
    absolute /lib paths that Node cannot resolve, and the pure logic
@@ -437,7 +437,7 @@ function update(dt, t) {
   S.padCooldown = Math.max(0, S.padCooldown - dt);
 
   /* doorway pads (on foot only; ADS owns the frame when armed) */
-  if (!G.adsActive && S.padCooldown <= 0) {
+  if (!G.adsActive && !G.fpsActive && S.padCooldown <= 0) { /* FPS equipped: holster before wrestling */
     if (!S.inRoom &&
         Math.hypot(p.x - ROOM.entryPad.x, p.z - ROOM.entryPad.z) < 1.6) {
       enterRoom(p); return;

@@ -45,6 +45,7 @@ export var CONTEXTS = {
             interact: ['X', 'E', 'USE'], gadget: ['Y', 'ZIP!'], swap: ['RB', 'SWAP'] },
   Room:   { grab: ['X', 'E'], strike: ['R3', 'J'], slam: ['B', 'Ctrl'], dodge: ['B-double'], jump: ['A', 'Space'] },
   FPS:    { fire: ['RT', 'mouse0', 'FIRE'], ads: ['LT', 'mouse2', 'AIM'], reload: ['X-hold', 'R', 'LOAD'],
+            equip: ['LT', 'RT', 'RB', 'SWAP'], holster: ['R3', 'J', 'K', 'Y', 'ZIP!'],
             melee: ['R3', 'J'], swap: ['RB', 'SWAP'], jump: ['A', 'Space'], crouch: ['B', 'Ctrl/C'] }
 };
 
@@ -224,14 +225,19 @@ export function frameFromState(st, opts) {
   st = st || {}; opts = opts || {};
   var settings = normalizeSettings(opts.settings);
   var lookX = num(st.lookX, 0), lookY = num(st.lookY, 0);
+  var rawStick = null;
   if (opts.rawLook) {
+    /* rawLook is the unprocessed right stick; the layer owns the
+       scaled radial deadzone + response curve for FPS look */
+    rawStick = stickVector(opts.rawLook.x, opts.rawLook.y,
+      settings.deadzone, settings.curve);
     var rates = lookRates(settings.sensitivity);
     var dt = clamp(num(opts.dt, 1 / 60), 0, 0.1);
-    var mag = Math.sqrt(num(opts.rawLook.x, 0) ** 2 + num(opts.rawLook.y, 0) ** 2);
-    var accel = opts.lookAccel ? stepLookAccel(opts.lookAccel, mag, dt, !!opts.ads) : 1;
+    var rawMag = Math.min(1, Math.sqrt(num(opts.rawLook.x, 0) ** 2 + num(opts.rawLook.y, 0) ** 2));
+    var accel = opts.lookAccel ? stepLookAccel(opts.lookAccel, rawMag, dt, !!opts.ads) : 1;
     var scale = lookScale(opts) * accel;
-    lookX = num(opts.rawLook.x, 0) * rates.yaw * scale * dt;
-    lookY = num(opts.rawLook.y, 0) * rates.pitch * scale * dt;
+    lookX = rawStick.x * rates.yaw * scale * dt;
+    lookY = rawStick.y * rates.pitch * scale * dt;
   }
   if (settings.invertY && opts.rawLook) lookY = -lookY;
   return {
@@ -250,6 +256,7 @@ export function frameFromState(st, opts) {
       fire: !!st.fireHeld, aim: !!st.aimHeld, interact: !!st.interactHeld,
       gadget: !!st.gadgetHeld, grenade: !!st.grenadeHeld
     },
-    fireValue: num(st.fireValue, 0), aimValue: num(st.aimValue, 0)
+    fireValue: num(st.fireValue, 0), aimValue: num(st.aimValue, 0),
+    rawLook: rawStick
   };
 }

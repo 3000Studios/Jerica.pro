@@ -72,7 +72,7 @@
    multiplayer guest-id fix, plaza video resume on keydown/pointerdown,
    DAD mission talk-gated, U show/hide (nextHudMode). */
 import * as THREE from '/lib/three.module.min.js';
-import { createInput } from '/lib/jadon/jadon-input.js';
+import { createInput } from '/lib/jadon/jadon-input.js?v=21'; /* ?v=21: rawLook right-stick exposure for FPS spec look */
 import { buildPerson } from '/lib/jadon/jadon-characters.js';
 /* JC-P3-06 feature modules (absolute versioned paths — no import maps,
    no bare 'three'; CSP-safe like the three import above). */
@@ -81,13 +81,14 @@ import * as ApartmentMod from '/game/apartment.js?v=17';
 import * as ShopMod from '/game/shop.js?v=17'; /* JC-P4-02: dialog styles moved to game.css */
 import * as CustomizeMod from '/game/customize.js?v=17'; /* JC-P4-02: dialog styles moved to game.css */
 import * as DadMod from '/game/dad.js?v=18'; /* JC-P4-01 drag-gate + JC-P4-02 timer/countdown/FIRE button; JC-OVERHAUL T3 weapons hook in fire() + T4 health segment (?v=5) */
-import * as WeaponsMod from '/game/weapons.js?v=17'; /* JC-OVERHAUL T3 (re-integrated): CoD-class paintball weapons + ADS (dad fire() consults ctx.weapons) */
+import * as WeaponsMod from '/game/weapons.js?v=21'; /* JC-OVERHAUL T3 (re-integrated): CoD-class paintball weapons + ADS (dad fire() consults ctx.weapons) */
 import * as GraphicsMod from '/game/graphics.js?v=18';
 import * as PhoneMod from '/game/phone.js?v=18'; /* JC-P4-02: dialog styles moved to game.css (?v=3: content differs from live ?v=2); JC-OVERHAUL T1 re-integrated: openSettings() + 🎮 Controls section */
 import * as ControlsMod from '/game/controls.js?v=17'; /* JC-OVERHAUL T1 (re-integrated): touch-controls polish + settings (ctx.controls) */
 import * as AbilitiesMod from '/game/abilities.js?v=17'; /* JC-OVERHAUL T2 (re-integrated): CoD abilities math (crouch/slide) */
-import * as StreetMod from '/game/street-combat.js?v=20'; /* Xbox controls: street movement + unarmed combat (input-layer.js spec); ?v=20 context-ownership guard */
-import * as RoomMod from '/game/room-wrestling.js?v=20'; /* Xbox controls: conference-room wrestling (Room context) */
+import * as StreetMod from '/game/street-combat.js?v=21'; /* Xbox controls: street movement + unarmed combat (input-layer.js spec); ?v=20 context-ownership guard */
+import * as RoomMod from '/game/room-wrestling.js?v=21'; /* Xbox controls: conference-room wrestling (Room context); ?v=21 FPS entry-pad guard */
+import * as FpsMod from '/game/fps-weapons.js?v=21'; /* Xbox controls: armed first-person + equip switching (FPS context) */
 import * as WebsMod from '/game/webs.js?v=18'; /* JC-P4-02 rebase: EDIT 4 pet check + WEB button moved (?v=3: content differs from live ?v=2) */
 import * as ClimbMod from '/game/climb.js?v=17';
 import * as PuppyMod from '/game/puppy.js?v=17';
@@ -139,7 +140,7 @@ export var JERICA_SPEC = {
 };
 
 export var SAVE_KEY = 'jericas-city-save-v1';
-export var VERSION = 20; /* V20 (Xbox room wrestling: room-wrestling + Room context, ?v=20); V19 (Xbox street controls: input-layer + street-combat, ?v=19); JC-P4-04 V18 (play-test #8 fixes: webs splat floor, pets homes+map, tower door+ring, multiplayer join+CSP, plaza R2 CSP, DAD beacon, camera raise+clearance+HUD, labels V18, cafe quest, Pippa pill); changed files bumped to ?v=18; bump with every ?v= change on the game files */
+export var VERSION = 21; /* V21 (Xbox armed FPS + equip switching: fps-weapons + FPS context, ?v=21); V20 (Xbox room wrestling: room-wrestling + Room context, ?v=20); V19 (Xbox street controls: input-layer + street-combat, ?v=19); JC-P4-04 V18 (play-test #8 fixes: webs splat floor, pets homes+map, tower door+ring, multiplayer join+CSP, plaza R2 CSP, DAD beacon, camera raise+clearance+HUD, labels V18, cafe quest, Pippa pill); changed files bumped to ?v=18; bump with every ?v= change on the game files */
 /* ---------------- media slots (JC-P3-04) ----------------
    ONE config the media agent fills in. Empty string = procedural
    canvas texture (the fallback). A filled URL loads as a THREE.Texture
@@ -2570,6 +2571,12 @@ function initP306Modules() {
      street update yields while Room owns input). */
   var room = safeP3('room-wrestling', function () { return RoomMod.init(ctx); });
   if (room) ctx.modules.roomWrestling = room;
+  /* 10e. Xbox armed FPS — after street/room so it shares the context
+     stack and its camera override runs after weapons ADS + room
+     camera. Wraps ctx.weapons.tryShot (equip gate); dad projectiles
+     and weapons mags stay authoritative. */
+  var fps = safeP3('fps-weapons', function () { return FpsMod.init(ctx); });
+  if (fps) ctx.modules.fpsWeapons = fps;
   /* 11. JC-P4-02 Phase B — LIFE: life missions, more pets, tower
      interior. Each init is safeP3-wrapped like the rest, so one
      failing module never takes the game down. Order matters: shops
@@ -2679,8 +2686,17 @@ function step() {
      raycast clamp never pulls the camera closer than 2.2 m. */
   /* JC-P4-01: NaN-proof look (see sanitizeLook) — a single NaN drag
      delta used to poison yaw/pitch and then the whole camera. */
-  var _look = sanitizeLook(G.cam, st.lookX, st.lookY);
-  G.cam.yaw = _look.yaw; G.cam.pitch = _look.pitch;
+  if (G.fpsLookActive && !G.cutsceneLock &&
+      G.input.mode !== 'drive' && G.input.mode !== 'fly') {
+    /* FPS owns yaw/pitch (orbit pitch clamp cannot look up): stash
+       the device look for fps-weapons, which applies rawLook spec
+       rates / ADS+assist scaling after movement. */
+    G._fpsDeviceLook = { x: st.lookX, y: st.lookY };
+  } else {
+    var _look = sanitizeLook(G.cam, st.lookX, st.lookY);
+    G.cam.yaw = _look.yaw; G.cam.pitch = _look.pitch;
+    G._fpsDeviceLook = null;
+  }
 
   /* HUD toggle (U) + help (H) — edges from the input state */
   if (st.hud) cycleHud();
@@ -2791,6 +2807,11 @@ function step() {
   G.camera.position.set(_cam.pos.x, _cam.pos.y, _cam.pos.z);
   if (_cam.lastGood) G._lastGoodCam = _cam.lastGood;
   G.camera.lookAt(_target.x, _target.y, _target.z);
+  /* FPS equip blend starts from this exact third-person pose */
+  G._thirdPersonCam = {
+    pos: { x: _cam.pos.x, y: _cam.pos.y, z: _cam.pos.z },
+    look: { x: _target.x, y: _target.y, z: _target.z }, fov: 64
+  };
 
   /* JC-P4-01: one-time door hint when the player reaches the north
      approach (the compass already points here from spawn). */

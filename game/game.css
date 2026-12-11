@@ -163,6 +163,24 @@ body.hud-clean #wxChip, body.hud-clean #wxReticle, body.hud-clean #wxScope { dis
 #wxScope::before { left: 50%; top: 0; width: 2px; height: 100%; transform: translateX(-50%); }
 #wxScope::after { top: 50%; left: 0; height: 2px; width: 100%; transform: translateY(-50%); }
 
+/* ---- Xbox FPS weapons: ammo HUD + hip reticle + hit marker ---- */
+#fpsHud { position: absolute; right: .75rem; bottom: .75rem; z-index: 20; min-width: 190px; background: rgba(8, 11, 22, .78); border: 2px solid #ff2d78; color: #eaf6ff; border-radius: 12px; padding: .45rem .7rem; font: 800 1rem system-ui, sans-serif; text-align: right; pointer-events: none; backdrop-filter: blur(3px); }
+#fpsHud .fpsHud__barWrap { height: 6px; margin-top: .3rem; background: rgba(255,255,255,.16); border-radius: 3px; overflow: hidden; }
+#fpsHud .fpsHud__bar { height: 100%; width: 100%; background: #2d9bff; transform-origin: right center; }
+#fpsHud .fpsHud__hint { font-size: .68rem; font-weight: 700; color: #b9c4e8; margin-top: .25rem; }
+.hud--hidden #fpsHud { display: none; }
+body.hud-clean #fpsHud, body.hud-clean #fpsReticle, body.hud-clean #fpsHitmarker { display: none !important; }
+#fpsReticle { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; transform: translate(-50%, -50%); z-index: 18; pointer-events: none; }
+#fpsReticle::before, #fpsReticle::after { content: ''; position: absolute; background: rgba(255,255,255,.9); box-shadow: 0 0 3px rgba(0,0,0,.85); }
+#fpsReticle::before { left: 50%; top: 0; width: 2px; height: 100%; transform: translateX(-50%); }
+#fpsReticle::after { top: 50%; left: 0; height: 2px; width: 100%; transform: translateY(-50%); }
+#fpsReticle .fpsReticle__dot { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; border-radius: 50%; background: #ff2d78; transform: translate(-50%,-50%); box-shadow: 0 0 4px rgba(0,0,0,.8); }
+#fpsReticle.fpsReticle--assist .fpsReticle__dot { background: #ffd166; box-shadow: 0 0 8px rgba(255,209,102,.95); }
+#fpsHitmarker { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; transform: translate(-50%,-50%) rotate(45deg); z-index: 19; pointer-events: none; }
+#fpsHitmarker::before, #fpsHitmarker::after { content: ''; position: absolute; background: #ffd166; box-shadow: 0 0 4px rgba(0,0,0,.9); }
+#fpsHitmarker::before { left: 50%; top: 0; width: 3px; height: 100%; transform: translateX(-50%); }
+#fpsHitmarker::after { top: 50%; left: 0; height: 3px; width: 100%; transform: translateY(-50%); }
+
 /* ---- JC-P4-02 Job 1a (dialog fix): dialog styles live HERE ---- */
 /* ROOT CAUSE: the Shop / Dress Up / Phone dialogs used to get ALL of
    their positioning from <style> elements injected by phone.js /
