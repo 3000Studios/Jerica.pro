@@ -1,7 +1,7 @@
 /* CONTROLS — mobile-controls polish + the settings behind Phone →
    Settings → 🎮 Controls (Train 1).
-   The touch layout itself (left stick + right button wheel + drag-look
-   on the right half) lives in lib/jadon/jadon-input.js and is already
+   The touch layout itself (floating left stick + compact context cluster + drag-look
+   on open screen) lives in lib/jadon/jadon-input.js and is already
    the classic mobile pattern; this module only layers player prefs on
    top of it:
      - sens:       look sensitivity, written live into
@@ -9,11 +9,15 @@
      - btnScale:   0.85 / 1 / 1.2 — scales the button wheel + stick.
      - btnOpacity: 0.4..1 — see-through for the wheel buttons + stick.
      - layout:     show/hide the whole on-screen touch layer.
+     - scheme:     Auto / Touch / Gamepad / Keyboard (Auto follows the
+                   last real device and swaps live; default Auto).
    Settings persist in save.controls (additive field, defaulted by
    applySaveDefaults in jerica-game.js; the save key is unchanged).
    Pure helpers (normalizeControls / applyTouchSettings) are exported
    for Node tests — this module touches no DOM at import time; every
    document access happens inside init()/apply() and is guarded. */
+
+import { normalizeScheme, nextScheme } from '../lib/jadon/jadon-touch.js';
 
 export var SENS_MIN = 0.4;
 export var SENS_MAX = 2;
@@ -21,7 +25,7 @@ export var BTN_SCALES = [0.85, 1, 1.2];
 export var OPACITY_MIN = 0.4;
 export var OPACITY_MAX = 1;
 
-export var DEFAULT_CONTROLS = { sens: 1, btnScale: 1, btnOpacity: 0.9, layout: true };
+export var DEFAULT_CONTROLS = { sens: 1, btnScale: 1, btnOpacity: 0.9, layout: true, scheme: 'auto' };
 
 var S = null; /* module state, created by init() */
 
@@ -47,13 +51,15 @@ export function normalizeControls(raw) {
     sens: DEFAULT_CONTROLS.sens,
     btnScale: DEFAULT_CONTROLS.btnScale,
     btnOpacity: DEFAULT_CONTROLS.btnOpacity,
-    layout: DEFAULT_CONTROLS.layout
+    layout: DEFAULT_CONTROLS.layout,
+    scheme: DEFAULT_CONTROLS.scheme
   };
   if (!raw || typeof raw !== 'object') return out;
   if (isNum(raw.sens)) out.sens = clamp(raw.sens, SENS_MIN, SENS_MAX);
   if (isNum(raw.btnScale)) out.btnScale = nearestScale(raw.btnScale);
   if (isNum(raw.btnOpacity)) out.btnOpacity = clamp(raw.btnOpacity, OPACITY_MIN, OPACITY_MAX);
   if (typeof raw.layout === 'boolean') out.layout = raw.layout;
+  out.scheme = normalizeScheme(raw.scheme);
   return out;
 }
 
@@ -64,18 +70,22 @@ export function normalizeControls(raw) {
 export function applyTouchSettings(els, settings) {
   if (!els || typeof els !== 'object') return;
   var s = normalizeControls(settings);
-  var scale = 'scale(' + s.btnScale + ')';
   var opacity = String(s.btnOpacity);
+  /* The layout engine in jadon-input sizes/positions every rect from
+     btnScale; legacy CSS transforms would move the cluster back over
+     the centre, so clear them and let opacity be the only paint here.
+     Root visibility is owned by the input scheme resolver. */
   try {
     if (els.wrap && els.wrap.style) {
-      els.wrap.style.transform = scale;
-      els.wrap.style.transformOrigin = 'bottom right';
+      els.wrap.style.transform = '';
+      els.wrap.style.transformOrigin = '';
+      els.wrap.style.opacity = opacity;
     }
   } catch (e) { /* one bad element must not skip the rest */ }
   try {
     if (els.stick && els.stick.style) {
-      els.stick.style.transform = scale;
-      els.stick.style.transformOrigin = 'bottom left';
+      els.stick.style.transform = '';
+      els.stick.style.transformOrigin = '';
       els.stick.style.opacity = opacity;
     }
   } catch (e) { /* ditto */ }
@@ -92,9 +102,7 @@ export function applyTouchSettings(els, settings) {
     }
   } catch (e) { /* buttons optional */ }
   try {
-    if (els.root && els.root.style) {
-      els.root.style.display = s.layout ? '' : 'none';
-    }
+    if (els.root && els.root.dataset) els.root.dataset.scheme = s.scheme;
   } catch (e) { /* root optional */ }
 }
 
@@ -109,7 +117,26 @@ function applyLive() {
     var input = ctx.G && ctx.G.input;
     if (input && input.config) input.config.sensitivity = S.settings.sens;
   } catch (e) { /* input not ready yet — the frame re-apply covers it */ }
-  /* touch DOM — touchEls() is null on desktop; skip silently there. */
+  try {
+    var inp0 = ctx.G && ctx.G.input;
+    if (inp0 && typeof inp0.setTouchPrefs === 'function') {
+      inp0.setTouchPrefs({
+        scheme: S.settings.scheme, layout: S.settings.layout,
+        scale: S.settings.btnScale, opacity: S.settings.btnOpacity
+      });
+    }
+    if (inp0 && typeof inp0.setTouchContext === 'function') {
+      var context = 'Street';
+      if (inp0.mode === 'drive') context = 'Drive';
+      else if (ctx.streetCombat && ctx.streetCombat.contexts) context = ctx.streetCombat.contexts.current();
+      inp0.setTouchContext(context);
+    }
+  } catch (e) { /* scheme/context sync is best-effort */ }
+  /* touch DOM paint only when prefs change; context sync above is
+     already change-detected inside jadon-input. */
+  var sig = [S.settings.btnScale, S.settings.btnOpacity, S.settings.layout, S.settings.scheme].join('|');
+  if (sig === S.appliedSig) return;
+  S.appliedSig = sig;
   try {
     var inp = ctx.G && ctx.G.input;
     if (!inp || typeof inp.touchEls !== 'function') return;
@@ -132,14 +159,14 @@ export function init(ctx) {
     ctx = ctx || {};
     var settings = normalizeControls(ctx.save ? ctx.save.controls : null);
     if (ctx.save) ctx.save.controls = settings;
-    S = { ctx: ctx, settings: settings, frames: 0 };
+    S = { ctx: ctx, settings: settings, frames: 0, appliedSig: '' };
     applyLive();
-    /* Touch elements may not exist at init on touch devices (the
-       input module builds them on first poll) — re-apply for the
-       first ~60 frames, then stop touching the DOM. */
+    /* Context (Street/Room/FPS/Drive) and the auto-detected device can
+       change on any frame, so keep syncing. jadon-input change-detects
+       layout/context/scheme internally; this does not rebuild DOM. */
     if (typeof ctx.registerUpdate === 'function') {
       ctx.registerUpdate(function () {
-        if (!S || S.frames >= 60) return;
+        if (!S) return;
         S.frames++;
         applyLive();
       });
@@ -148,13 +175,15 @@ export function init(ctx) {
       get: function () {
         return {
           sens: S.settings.sens, btnScale: S.settings.btnScale,
-          btnOpacity: S.settings.btnOpacity, layout: S.settings.layout
+          btnOpacity: S.settings.btnOpacity, layout: S.settings.layout,
+          scheme: S.settings.scheme
         };
       },
       set: function (patch) {
         var merged = {
           sens: S.settings.sens, btnScale: S.settings.btnScale,
-          btnOpacity: S.settings.btnOpacity, layout: S.settings.layout
+          btnOpacity: S.settings.btnOpacity, layout: S.settings.layout,
+          scheme: S.settings.scheme
         };
         if (patch && typeof patch === 'object') {
           for (var k in patch) merged[k] = patch[k];
@@ -175,4 +204,5 @@ export function init(ctx) {
   }
 }
 
-export default { init: init, normalizeControls: normalizeControls, applyTouchSettings: applyTouchSettings };
+export { nextScheme };
+export default { init: init, normalizeControls: normalizeControls, applyTouchSettings: applyTouchSettings, nextScheme: nextScheme };

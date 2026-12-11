@@ -40,33 +40,34 @@ test('normalizeControls: btnOpacity clamps to 0.4..1, layout must be boolean', (
   assert.equal(normalizeControls({ layout: 0 }).layout, true);
 });
 
-test('normalizeControls: returns a fresh object with only the four fields', () => {
+test('normalizeControls: returns a fresh object with only the five fields', () => {
   const out = normalizeControls({ sens: 1.5, bogus: 'x' });
-  assert.deepEqual(Object.keys(out).sort(), ['btnOpacity', 'btnScale', 'layout', 'sens']);
+  assert.deepEqual(Object.keys(out).sort(), ['btnOpacity', 'btnScale', 'layout', 'scheme', 'sens']);
   out.sens = 0.4;
   assert.equal(DEFAULT_CONTROLS.sens, 1);
 });
 
-test('applyTouchSettings: transforms, origins and opacity land on the right elements', () => {
-  const root = fakeEl(), stick = fakeEl(), wrap = fakeEl();
+test('applyTouchSettings: opacity lands and legacy transforms are cleared', () => {
+  const root = { style: {}, dataset: {} }, stick = fakeEl(), wrap = fakeEl();
   const b1 = fakeEl(), b2 = fakeEl();
-  applyTouchSettings({ root, stick, wrap, btns: [b1, b2] }, { sens: 1, btnScale: 1.2, btnOpacity: 0.7, layout: true });
-  assert.equal(wrap.style.transform, 'scale(1.2)');
-  assert.equal(wrap.style.transformOrigin, 'bottom right');
-  assert.equal(stick.style.transform, 'scale(1.2)');
-  assert.equal(stick.style.transformOrigin, 'bottom left');
+  wrap.style.transform = 'scale(1.2)'; stick.style.transform = 'scale(1.2)';
+  applyTouchSettings({ root, stick, wrap, btns: [b1, b2] }, { sens: 1, btnScale: 1.2, btnOpacity: 0.7, layout: true, scheme: 'touch' });
+  assert.equal(wrap.style.transform, '');
+  assert.equal(stick.style.transform, '');
+  assert.equal(wrap.style.opacity, '0.7');
   assert.equal(stick.style.opacity, '0.7');
   assert.equal(b1.style.opacity, '0.7');
   assert.equal(b2.style.opacity, '0.7');
-  assert.equal(root.style.display, '');
+  assert.equal(root.dataset.scheme, 'touch');
 });
 
-test('applyTouchSettings: layout=false hides the root, layout=true restores it', () => {
-  const root = fakeEl();
-  applyTouchSettings({ root, stick: null, wrap: null, btns: [] }, { layout: false });
+test('applyTouchSettings: scheme normalizes and root visibility stays input-owned', () => {
+  const root = { style: { display: 'none' }, dataset: {} };
+  applyTouchSettings({ root, stick: null, wrap: null, btns: [] }, { layout: false, scheme: 'bogus' });
   assert.equal(root.style.display, 'none');
-  applyTouchSettings({ root, stick: null, wrap: null, btns: [] }, { layout: true });
-  assert.equal(root.style.display, '');
+  assert.equal(root.dataset.scheme, 'auto');
+  assert.equal(normalizeControls({ scheme: 'gamepad' }).scheme, 'gamepad');
+  assert.equal(normalizeControls({ scheme: 'keyboard' }).scheme, 'keyboard');
 });
 
 test('applyTouchSettings: accepts a name->element btns map', () => {
@@ -83,13 +84,13 @@ test('applyTouchSettings: null-safe per element and for garbage input', () => {
   assert.doesNotThrow(() => applyTouchSettings({ root: null, stick: undefined, wrap: 42, btns: [null, undefined, {}] }, { btnScale: 0.85 }));
   const stick = fakeEl();
   applyTouchSettings({ root: null, stick, wrap: null, btns: null }, { btnScale: 0.85, btnOpacity: 1 });
-  assert.equal(stick.style.transform, 'scale(0.85)');
+  assert.equal(stick.style.transform, '');
   assert.equal(stick.style.opacity, '1');
 });
 
 test('applyTouchSettings: settings are normalized before applying', () => {
   const wrap = fakeEl(), stick = fakeEl();
   applyTouchSettings({ root: null, stick, wrap, btns: [] }, { btnScale: 1.13, btnOpacity: 5 });
-  assert.equal(wrap.style.transform, 'scale(1.2)');
+  assert.equal(wrap.style.transform, '');
   assert.equal(stick.style.opacity, '1');
 });

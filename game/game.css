@@ -100,8 +100,15 @@ body.playing .site-header, body.playing .site-footer, body.playing #start { disp
 .panel__row { display: flex; gap: .6rem; flex-wrap: wrap; margin-top: .9rem; }
 
 /* ---- touch ---- */
-#touch { position: absolute; inset: 0; z-index: 15; display: none; pointer-events: none; }
-#touch .tbtn { pointer-events: auto; }
+#touch { position: absolute; inset: 0; z-index: 15; display: none; pointer-events: none;
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  transition: opacity .35s ease; }
+#touch .tbtn { pointer-events: auto; transition: transform .08s ease, filter .08s ease, background .08s ease; }
+#touch .tbtn.on { transform: scale(.92); filter: brightness(1.45); background: radial-gradient(circle at 34% 30%, rgba(255,255,255,.72), rgba(20,90,130,.68) 70%) !important; }
+#touch #stick { transition: border-color .12s ease, box-shadow .12s ease; }
+#touch #stick.sprint { border-color: rgba(182,255,66,.9) !important; box-shadow: 0 0 14px rgba(182,255,66,.55), inset 0 0 14px rgba(182,255,66,.22) !important; }
 @media (pointer: coarse) {
   #hint { display: none; }
   .hudbtn { top: auto; right: .75rem; }
@@ -115,14 +122,31 @@ body.playing .site-header, body.playing .site-footer, body.playing #start { disp
      7.15rem stack would sit under Decorate and across tFire — and
      the first 17.5rem draft of this stack still crossed tGadget,
      which the harness caught. See NOTES.md. */
-  #jerica-friendsbtn { bottom: 21.8rem; }
-  #jerica-phonebtn { bottom: 25.0rem; }
-  #hudBtn { bottom: 28.2rem; }
+  #jerica-friendsbtn { bottom: 11.6rem; }
+  #jerica-phonebtn { bottom: 14.8rem; }
+  #hudBtn { bottom: 18.0rem; }
   /* JC-P4-04: GFX pill continues the rail upward on touch (same 3.2rem
      pitch). `top:auto !important` beats both the inline top:6.4rem and
      the desktop `top:13rem !important` above. */
-  #gfxQuality { top: auto !important; bottom: 31.4rem; }
+  #gfxQuality { top: auto !important; bottom: 21.2rem; }
   .objective { max-width: 62vw; font-size: .9rem; }
+  #apt-decorate-toggle { bottom: 11.6rem !important; right: .75rem !important; }
+}
+
+@media (pointer: coarse) and (orientation: landscape) {
+  /* Touch buttons own the bottom corners; the utility rail returns to
+     the top-right edge and ammo sits left of the right-thumb cluster. */
+  #hudBtn { top: 3.4rem; bottom: auto; }
+  #jerica-phonebtn { top: 6.6rem; bottom: auto; }
+  #jerica-friendsbtn { top: 9.8rem; bottom: auto; }
+  #gfxQuality { top: 13rem !important; bottom: auto; }
+  #fpsHud { right: 13.5rem; bottom: .75rem; }
+  #wxChip { bottom: .75rem; left: 10.5rem; }
+}
+@media (pointer: coarse) and (orientation: portrait) {
+  /* Portrait touch is a tiny bottom strip; keep readouts just above it. */
+  #fpsHud { right: .75rem; bottom: 11.6rem; }
+  #wxChip { left: .75rem; bottom: 11.6rem; }
 }
 
 /* ---- JC-BUILD T1: 100% hidden — clean view (body.hud-clean) ----

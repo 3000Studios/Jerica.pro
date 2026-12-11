@@ -868,8 +868,30 @@ function renderSettingsTab() {
      {get,set}; settings persist in save.controls. */
   _content.appendChild(h3('🎮 Controls'));
   var ctl = (_ctx && _ctx.controls && typeof _ctx.controls.get === 'function' && typeof _ctx.controls.set === 'function') ? _ctx.controls : null;
-  var ctlNow = { sens: 1, btnScale: 1, btnOpacity: 0.9, layout: true };
+  var ctlNow = { sens: 1, btnScale: 1, btnOpacity: 0.9, layout: true, scheme: 'auto' };
   try { if (ctl) ctlNow = ctl.get(); } catch (e) { /* keep defaults for the labels */ }
+  var SCHEME_STEPS = [
+    { v: 'auto', label: 'Auto (follows your device)' },
+    { v: 'touch', label: 'Touch' },
+    { v: 'gamepad', label: 'Gamepad' },
+    { v: 'keyboard', label: 'Keyboard + mouse' }
+  ];
+  var schemeIdx = 0;
+  SCHEME_STEPS.forEach(function (st, i) { if (st.v === ctlNow.scheme) schemeIdx = i; });
+  var schemeBtn = bigBtn('Control scheme: ' + SCHEME_STEPS[schemeIdx].label + ' — tap to change', '', function () {
+    try {
+      var curScheme = ctl.get().scheme;
+      var si = 0;
+      SCHEME_STEPS.forEach(function (st, i) { if (st.v === curScheme) si = i; });
+      var ns = SCHEME_STEPS[(si + 1) % SCHEME_STEPS.length];
+      ctl.set({ scheme: ns.v });
+      toast('Control scheme: ' + ns.label);
+    } catch (e) { /* ignore */ }
+    renderTab();
+  });
+  if (!ctl) schemeBtn.disabled = true;
+  _content.appendChild(schemeBtn);
+  _content.appendChild(note('Auto shows tiny touch controls on touch devices and swaps live if you pick up a pad or keyboard. Portrait keeps buttons in a small bottom strip; landscape moves them to the corners.'));
   var SENS_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2];
   var sensBtn = bigBtn('Look sensitivity: ' + ctlNow.sens + '× — tap to change', '', function () {
     try {
@@ -920,7 +942,7 @@ function renderSettingsTab() {
   });
   if (!ctl) layoutBtn.disabled = true;
   _content.appendChild(layoutBtn);
-  if (!ctl) _content.appendChild(note('Controls settings are not loaded yet — controls.js publishes ctx.controls (look sensitivity, button size, see-through and layout).'));
+  if (!ctl) _content.appendChild(note('Controls settings are not loaded yet — controls.js publishes ctx.controls (control scheme, look sensitivity, button size, see-through and layout).'));
   /* Day cycle (JC-BUILD T1) — graphics.js setDayCycle, persisted in save.graphics. */
   var gfx = (_ctx && _ctx.graphics) || null;
   var dayOn = true;

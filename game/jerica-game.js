@@ -72,7 +72,7 @@
    multiplayer guest-id fix, plaza video resume on keydown/pointerdown,
    DAD mission talk-gated, U show/hide (nextHudMode). */
 import * as THREE from '/lib/three.module.min.js';
-import { createInput } from '/lib/jadon/jadon-input.js?v=21'; /* ?v=21: rawLook right-stick exposure for FPS spec look */
+import { createInput } from '/lib/jadon/jadon-input.js?v=22'; /* ?v=22: compact orientation-aware touch layer + scheme auto-detect */
 import { buildPerson } from '/lib/jadon/jadon-characters.js';
 /* JC-P3-06 feature modules (absolute versioned paths — no import maps,
    no bare 'three'; CSP-safe like the three import above). */
@@ -83,12 +83,12 @@ import * as CustomizeMod from '/game/customize.js?v=17'; /* JC-P4-02: dialog sty
 import * as DadMod from '/game/dad.js?v=18'; /* JC-P4-01 drag-gate + JC-P4-02 timer/countdown/FIRE button; JC-OVERHAUL T3 weapons hook in fire() + T4 health segment (?v=5) */
 import * as WeaponsMod from '/game/weapons.js?v=21'; /* JC-OVERHAUL T3 (re-integrated): CoD-class paintball weapons + ADS (dad fire() consults ctx.weapons) */
 import * as GraphicsMod from '/game/graphics.js?v=18';
-import * as PhoneMod from '/game/phone.js?v=18'; /* JC-P4-02: dialog styles moved to game.css (?v=3: content differs from live ?v=2); JC-OVERHAUL T1 re-integrated: openSettings() + 🎮 Controls section */
-import * as ControlsMod from '/game/controls.js?v=17'; /* JC-OVERHAUL T1 (re-integrated): touch-controls polish + settings (ctx.controls) */
+import * as PhoneMod from '/game/phone.js?v=22'; /* JC-P4-02: dialog styles moved to game.css (?v=3: content differs from live ?v=2); JC-OVERHAUL T1 re-integrated: openSettings() + 🎮 Controls section */
+import * as ControlsMod from '/game/controls.js?v=22'; /* JC-OVERHAUL T1 (re-integrated): touch-controls polish + settings (ctx.controls) */
 import * as AbilitiesMod from '/game/abilities.js?v=17'; /* JC-OVERHAUL T2 (re-integrated): CoD abilities math (crouch/slide) */
-import * as StreetMod from '/game/street-combat.js?v=21'; /* Xbox controls: street movement + unarmed combat (input-layer.js spec); ?v=20 context-ownership guard */
-import * as RoomMod from '/game/room-wrestling.js?v=21'; /* Xbox controls: conference-room wrestling (Room context); ?v=21 FPS entry-pad guard */
-import * as FpsMod from '/game/fps-weapons.js?v=21'; /* Xbox controls: armed first-person + equip switching (FPS context) */
+import * as StreetMod from '/game/street-combat.js?v=22'; /* Xbox controls: street movement + unarmed combat (input-layer.js spec); ?v=20 context-ownership guard */
+import * as RoomMod from '/game/room-wrestling.js?v=22'; /* Xbox controls: conference-room wrestling (Room context); ?v=21 FPS entry-pad guard */
+import * as FpsMod from '/game/fps-weapons.js?v=22'; /* Xbox controls: armed first-person + equip switching (FPS context) */
 import * as WebsMod from '/game/webs.js?v=18'; /* JC-P4-02 rebase: EDIT 4 pet check + WEB button moved (?v=3: content differs from live ?v=2) */
 import * as ClimbMod from '/game/climb.js?v=17';
 import * as PuppyMod from '/game/puppy.js?v=17';
@@ -140,7 +140,7 @@ export var JERICA_SPEC = {
 };
 
 export var SAVE_KEY = 'jericas-city-save-v1';
-export var VERSION = 21; /* V21 (Xbox armed FPS + equip switching: fps-weapons + FPS context, ?v=21); V20 (Xbox room wrestling: room-wrestling + Room context, ?v=20); V19 (Xbox street controls: input-layer + street-combat, ?v=19); JC-P4-04 V18 (play-test #8 fixes: webs splat floor, pets homes+map, tower door+ring, multiplayer join+CSP, plaza R2 CSP, DAD beacon, camera raise+clearance+HUD, labels V18, cafe quest, Pippa pill); changed files bumped to ?v=18; bump with every ?v= change on the game files */
+export var VERSION = 22; /* V22 (touch layer: floating joystick, tiny portrait bottom strip, landscape corners, Auto/Touch/Gamepad/Keyboard scheme, ?v=22); V21 (Xbox armed FPS + equip switching: fps-weapons + FPS context, ?v=21); V20 (Xbox room wrestling: room-wrestling + Room context, ?v=20); V19 (Xbox street controls: input-layer + street-combat, ?v=19); JC-P4-04 V18 (play-test #8 fixes: webs splat floor, pets homes+map, tower door+ring, multiplayer join+CSP, plaza R2 CSP, DAD beacon, camera raise+clearance+HUD, labels V18, cafe quest, Pippa pill); changed files bumped to ?v=18; bump with every ?v= change on the game files */
 /* ---------------- media slots (JC-P3-04) ----------------
    ONE config the media agent fills in. Empty string = procedural
    canvas texture (the fallback). A filled URL loads as a THREE.Texture
@@ -2031,7 +2031,7 @@ export function applySaveDefaults(s) {
   if (['show', 'hide', 'clean'].indexOf(s.hudMode) < 0) s.hudMode = 'show';
   /* Train 1: touch-controls settings — controls.js normalizeControls
      re-validates the field values at init. */
-  if (!s.controls || typeof s.controls !== 'object') s.controls = { sens: 1, btnScale: 1, btnOpacity: 0.9, layout: true };
+  if (!s.controls || typeof s.controls !== 'object') s.controls = { sens: 1, btnScale: 1, btnOpacity: 0.9, layout: true, scheme: 'auto' };
   if (typeof s.puppy !== 'boolean') s.puppy = false;
   if (!s.apartment || typeof s.apartment !== 'object') {
     /* same defaults as apartment.js DEFAULT_APARTMENT */

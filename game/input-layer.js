@@ -43,9 +43,9 @@ export var CONTEXTS = {
   Street: { punch: ['R3', 'J', 'PUNCH'], kick: ['X-key', 'K', 'KICK'], dodge: ['B-double', 'Ctrl-double'],
             jump: ['A', 'Space', 'JUMP'], sprint: ['L3', 'Shift', 'RUN'], crouch: ['B', 'Ctrl/C', 'DOWN'],
             interact: ['X', 'E', 'USE'], gadget: ['Y', 'ZIP!'], swap: ['RB', 'SWAP'] },
-  Room:   { grab: ['X', 'E'], strike: ['R3', 'J'], slam: ['B', 'Ctrl'], dodge: ['B-double'], jump: ['A', 'Space'] },
+  Room:   { grab: ['X', 'E', 'GRAB'], strike: ['R3', 'J', 'STRIKE'], slam: ['B', 'Ctrl', 'SLAM'], throw: ['K', 'THROW'], dodge: ['B-double', 'SLAM-double'], jump: ['A', 'Space', 'JUMP'] },
   FPS:    { fire: ['RT', 'mouse0', 'FIRE'], ads: ['LT', 'mouse2', 'AIM'], reload: ['X-hold', 'R', 'LOAD'],
-            equip: ['LT', 'RT', 'RB', 'SWAP'], holster: ['R3', 'J', 'K', 'Y', 'ZIP!'],
+            equip: ['LT', 'RT', 'RB', 'SWAP'], holster: ['R3', 'J', 'K', 'Y', 'HOLSTER', 'ZIP!'],
             melee: ['R3', 'J'], swap: ['RB', 'SWAP'], jump: ['A', 'Space'], crouch: ['B', 'Ctrl/C'] }
 };
 
