@@ -206,6 +206,7 @@ function update(dt, t) {
   if (!G.input || !G.input.state || G.cutsceneLock) return;
   if (G.input.mode === 'drive' || G.input.mode === 'fly') return;
   if (G.adsActive) return;                    /* armed ADS owns the frame */
+  if (S.contexts.current() !== 'Street') return; /* Room/FPS context owns input */
   var frame = frameFromState(G.input.state, {
     context: S.contexts.current(), settings: S.settings
   });

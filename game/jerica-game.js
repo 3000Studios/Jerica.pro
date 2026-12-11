@@ -86,7 +86,8 @@ import * as GraphicsMod from '/game/graphics.js?v=18';
 import * as PhoneMod from '/game/phone.js?v=18'; /* JC-P4-02: dialog styles moved to game.css (?v=3: content differs from live ?v=2); JC-OVERHAUL T1 re-integrated: openSettings() + 🎮 Controls section */
 import * as ControlsMod from '/game/controls.js?v=17'; /* JC-OVERHAUL T1 (re-integrated): touch-controls polish + settings (ctx.controls) */
 import * as AbilitiesMod from '/game/abilities.js?v=17'; /* JC-OVERHAUL T2 (re-integrated): CoD abilities math (crouch/slide) */
-import * as StreetMod from '/game/street-combat.js?v=19'; /* Xbox controls: street movement + unarmed combat (input-layer.js spec) */
+import * as StreetMod from '/game/street-combat.js?v=20'; /* Xbox controls: street movement + unarmed combat (input-layer.js spec); ?v=20 context-ownership guard */
+import * as RoomMod from '/game/room-wrestling.js?v=20'; /* Xbox controls: conference-room wrestling (Room context) */
 import * as WebsMod from '/game/webs.js?v=18'; /* JC-P4-02 rebase: EDIT 4 pet check + WEB button moved (?v=3: content differs from live ?v=2) */
 import * as ClimbMod from '/game/climb.js?v=17';
 import * as PuppyMod from '/game/puppy.js?v=17';
@@ -138,7 +139,7 @@ export var JERICA_SPEC = {
 };
 
 export var SAVE_KEY = 'jericas-city-save-v1';
-export var VERSION = 19; /* V19 (Xbox street controls: input-layer + street-combat, ?v=19); JC-P4-04 V18 (play-test #8 fixes: webs splat floor, pets homes+map, tower door+ring, multiplayer join+CSP, plaza R2 CSP, DAD beacon, camera raise+clearance+HUD, labels V18, cafe quest, Pippa pill); changed files bumped to ?v=18; bump with every ?v= change on the game files */
+export var VERSION = 20; /* V20 (Xbox room wrestling: room-wrestling + Room context, ?v=20); V19 (Xbox street controls: input-layer + street-combat, ?v=19); JC-P4-04 V18 (play-test #8 fixes: webs splat floor, pets homes+map, tower door+ring, multiplayer join+CSP, plaza R2 CSP, DAD beacon, camera raise+clearance+HUD, labels V18, cafe quest, Pippa pill); changed files bumped to ?v=18; bump with every ?v= change on the game files */
 /* ---------------- media slots (JC-P3-04) ----------------
    ONE config the media agent fills in. Empty string = procedural
    canvas texture (the fallback). A filled URL loads as a THREE.Texture
@@ -2564,6 +2565,11 @@ function initP306Modules() {
      exist) so targeting sees the live residents. */
   var street = safeP3('street-combat', function () { return StreetMod.init(ctx); });
   if (street) ctx.modules.streetCombat = street;
+  /* 10d. Xbox room wrestling — after street-combat so it shares the
+     same context stack (Room pushed on arena entry, popped on exit;
+     street update yields while Room owns input). */
+  var room = safeP3('room-wrestling', function () { return RoomMod.init(ctx); });
+  if (room) ctx.modules.roomWrestling = room;
   /* 11. JC-P4-02 Phase B — LIFE: life missions, more pets, tower
      interior. Each init is safeP3-wrapped like the rest, so one
      failing module never takes the game down. Order matters: shops
