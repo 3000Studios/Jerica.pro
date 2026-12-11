@@ -87,7 +87,7 @@ import * as PhoneMod from '/game/phone.js?v=22'; /* JC-P4-02: dialog styles move
 import * as ControlsMod from '/game/controls.js?v=22'; /* JC-OVERHAUL T1 (re-integrated): touch-controls polish + settings (ctx.controls) */
 import * as AbilitiesMod from '/game/abilities.js?v=17'; /* JC-OVERHAUL T2 (re-integrated): CoD abilities math (crouch/slide) */
 import * as StreetMod from '/game/street-combat.js?v=22'; /* Xbox controls: street movement + unarmed combat (input-layer.js spec); ?v=20 context-ownership guard */
-import * as RoomMod from '/game/room-wrestling.js?v=22'; /* Xbox controls: conference-room wrestling (Room context); ?v=21 FPS entry-pad guard */
+import * as RoomMod from '/game/room-wrestling.js?v=23'; /* Xbox controls: conference-room wrestling (Room context); ?v=23 exit-mid-carry prop set-down (wrestling test pass); ?v=21 FPS entry-pad guard */
 import * as FpsMod from '/game/fps-weapons.js?v=22'; /* Xbox controls: armed first-person + equip switching (FPS context) */
 import * as WebsMod from '/game/webs.js?v=18'; /* JC-P4-02 rebase: EDIT 4 pet check + WEB button moved (?v=3: content differs from live ?v=2) */
 import * as ClimbMod from '/game/climb.js?v=17';
@@ -140,7 +140,7 @@ export var JERICA_SPEC = {
 };
 
 export var SAVE_KEY = 'jericas-city-save-v1';
-export var VERSION = 22; /* V22 (touch layer: floating joystick, tiny portrait bottom strip, landscape corners, Auto/Touch/Gamepad/Keyboard scheme, ?v=22); V21 (Xbox armed FPS + equip switching: fps-weapons + FPS context, ?v=21); V20 (Xbox room wrestling: room-wrestling + Room context, ?v=20); V19 (Xbox street controls: input-layer + street-combat, ?v=19); JC-P4-04 V18 (play-test #8 fixes: webs splat floor, pets homes+map, tower door+ring, multiplayer join+CSP, plaza R2 CSP, DAD beacon, camera raise+clearance+HUD, labels V18, cafe quest, Pippa pill); changed files bumped to ?v=18; bump with every ?v= change on the game files */
+export var VERSION = 23; /* V23 (wrestling test pass: exit-mid-carry prop set-down, room-wrestling ?v=23); V22 (touch layer: floating joystick, tiny portrait bottom strip, landscape corners, Auto/Touch/Gamepad/Keyboard scheme, ?v=22); V21 (Xbox armed FPS + equip switching: fps-weapons + FPS context, ?v=21); V20 (Xbox room wrestling: room-wrestling + Room context, ?v=20); V19 (Xbox street controls: input-layer + street-combat, ?v=19); JC-P4-04 V18 (play-test #8 fixes: webs splat floor, pets homes+map, tower door+ring, multiplayer join+CSP, plaza R2 CSP, DAD beacon, camera raise+clearance+HUD, labels V18, cafe quest, Pippa pill); changed files bumped to ?v=18; bump with every ?v= change on the game files */
 /* ---------------- media slots (JC-P3-04) ----------------
    ONE config the media agent fills in. Empty string = procedural
    canvas texture (the fallback). A filled URL loads as a THREE.Texture

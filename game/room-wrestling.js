@@ -421,6 +421,11 @@ function exitRoom(p) {
   if (S.grapple.mode !== 'idle') {
     var tgt = S.grapple.target;
     if (tgt && tgt.kind === 'agent') agentDizzy(tgt, 0.5, 0);
+    else if (tgt && S.grapple.mode === 'holding') {
+      /* set a carried prop down — otherwise its mesh floats at
+         carry height forever (test pass 2026-12-11) */
+      try { tgt.mesh.position.set(tgt.x, 0, tgt.z); } catch (e) { /* cosmetic */ }
+    }
     S.grapple = createGrapple();
   }
   p.x = ROOM.entryPad.x; p.z = ROOM.entryPad.z + 2.6; p.vx = 0; p.vz = 0;
